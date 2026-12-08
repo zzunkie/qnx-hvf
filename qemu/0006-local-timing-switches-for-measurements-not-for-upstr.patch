@@ -1,0 +1,161 @@
+From 72127604ec395f9058565d1d246c42708d272a8c Mon Sep 17 00:00:00 2001
+From: zzunkie <zzunkie@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 15:21:44 +0900
+Subject: [PATCH 6/6] local: timing switches for measurements (not for
+ upstream)
+
+QEMU_HVF_WFI_SPIN_US=<n>  sleep until n us before the vtimer deadline,
+                          then poll; costs up to n us of host CPU per
+                          guest timer, removes host timer latency
+QEMU_HVF_LATENCY_QOS=1    strictest macOS timer latency tier for vCPU
+                          threads, so their timed waits are not coalesced
+QEMU_HVF_VCPU_QOS=1       user-interactive QoS class for vCPU threads
+QEMU_HVF_WFI_SPIN=1       treat WFI as a no-op (one busy host core per vCPU)
+QEMU_HVF_WFI_HALT=1       previous behaviour (halt, main-loop wake-up)
+---
+ accel/hvf/hvf-accel-ops.c | 34 ++++++++++++++++++++++++++
+ target/arm/hvf/hvf.c      | 50 +++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 82 insertions(+), 2 deletions(-)
+
+diff --git a/accel/hvf/hvf-accel-ops.c b/accel/hvf/hvf-accel-ops.c
+index d2276d8..7424b14 100644
+--- a/accel/hvf/hvf-accel-ops.c
++++ b/accel/hvf/hvf-accel-ops.c
+@@ -48,6 +48,10 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include <mach/mach.h>
++#include <mach/thread_policy.h>
++#include <pthread.h>
++#include <pthread/qos.h>
+ #include "qemu/guest-random.h"
+ #include "qemu/main-loop.h"
+ #include "qemu/queue.h"
+@@ -158,6 +162,36 @@ static void *hvf_cpu_thread_fn(void *arg)
+ 
+     assert(hvf_enabled());
+ 
++    /*
++     * Local change: with QEMU_HVF_VCPU_QOS=1, run vCPU threads at the
++     * user-interactive QoS class so a busy host preempts them less often.
++     * Used together with QEMU_HVF_WFI_SPIN=1 for timing measurements.
++     */
++    {
++        const char *e = getenv("QEMU_HVF_VCPU_QOS");
++        if (e && *e == '1') {
++            pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
++        }
++        /*
++         * QEMU_HVF_LATENCY_QOS=1: ask for the strictest timer latency tier,
++         * so macOS does not coalesce this thread's timed waits (the WFI
++         * sleep) with other timers.
++         */
++        e = getenv("QEMU_HVF_LATENCY_QOS");
++        if (e && *e == '1') {
++            thread_latency_qos_policy_data_t lq = {
++                .thread_latency_qos_tier = LATENCY_QOS_TIER_0,
++            };
++            kern_return_t kr = thread_policy_set(mach_thread_self(),
++                                                 THREAD_LATENCY_QOS_POLICY,
++                                                 (thread_policy_t)&lq,
++                                                 THREAD_LATENCY_QOS_POLICY_COUNT);
++            if (kr != KERN_SUCCESS) {
++                fprintf(stderr, "hvf: THREAD_LATENCY_QOS_POLICY: %d\n", kr);
++            }
++        }
++    }
++
+     rcu_register_thread();
+ 
+     bql_lock();
+diff --git a/target/arm/hvf/hvf.c b/target/arm/hvf/hvf.c
+index 34c5c9c..56d98d6 100644
+--- a/target/arm/hvf/hvf.c
++++ b/target/arm/hvf/hvf.c
+@@ -2320,6 +2320,8 @@ static int hvf_arm_wfi_timer(CPUState *cpu, uint64_t ctl, uint64_t cval)
+  * hardware vtimer condition is true and HVF exits with
+  * HV_EXIT_REASON_VTIMER_ACTIVATED right away.
+  */
++static int64_t hvf_wfi_spin_ns = -1;
++
+ static void hvf_wfi_sleep(CPUState *cpu, int64_t delta_ns)
+ {
+     struct timespec ts = {
+@@ -2327,6 +2329,10 @@ static void hvf_wfi_sleep(CPUState *cpu, int64_t delta_ns)
+         .tv_nsec = delta_ns % NANOSECONDS_PER_SECOND,
+     };
+ 
++    if (hvf_wfi_spin_ns < 0) {
++        const char *e = getenv("QEMU_HVF_WFI_SPIN_US");
++        hvf_wfi_spin_ns = e ? atoll(e) * 1000 : 0;
++    }
+     /* Kicks from here on send SIG_IPI, which ends pselect(). */
+     qatomic_set_mb(&cpu->thread_kicked, false);
+     if (cpu_has_work(cpu) || cpu->stop || qatomic_read(&cpu->exit_request) ||
+@@ -2334,12 +2340,52 @@ static void hvf_wfi_sleep(CPUState *cpu, int64_t delta_ns)
+         return;
+     }
+     bql_unlock();
+-    pselect(0, NULL, NULL, NULL, &ts, &cpu->accel->unblock_ipi_mask);
++    if (hvf_wfi_spin_ns > 0) {
++        /*
++         * QEMU_HVF_WFI_SPIN_US=<n>: sleep until n microseconds before the
++         * deadline, then poll for the rest, trading up to n us of host CPU
++         * per guest timer for a wake-up without host timer latency.
++         */
++        uint64_t end = qemu_clock_get_ns(QEMU_CLOCK_REALTIME) + delta_ns;
++        if (delta_ns > hvf_wfi_spin_ns) {
++            int64_t s = delta_ns - hvf_wfi_spin_ns;
++            ts.tv_sec = s / NANOSECONDS_PER_SECOND;
++            ts.tv_nsec = s % NANOSECONDS_PER_SECOND;
++            pselect(0, NULL, NULL, NULL, &ts, &cpu->accel->unblock_ipi_mask);
++        }
++        while (!qatomic_read(&cpu->thread_kicked) &&
++               qemu_clock_get_ns(QEMU_CLOCK_REALTIME) < end) {
++            /* spin */
++        }
++    } else {
++        pselect(0, NULL, NULL, NULL, &ts, &cpu->accel->unblock_ipi_mask);
++    }
+     bql_lock();
+ }
+ 
+ static int hvf_wfi(CPUState *cpu)
+ {
++    static int spin = -1, halt = -1;
++
++    /*
++     * Local change: with QEMU_HVF_WFI_SPIN=1, treat WFI as a no-op so the
++     * vCPU keeps running and the hardware vtimer fires on time. Parking the
++     * vCPU and waking it from a host timer adds host scheduling latency to
++     * every guest timer interrupt, which matters when measuring a guest's
++     * real-time behaviour. Costs one busy host core per vCPU.
++     */
++    if (spin < 0) {
++        const char *e = getenv("QEMU_HVF_WFI_SPIN");
++        spin = e && *e == '1';
++    }
++    if (spin) {
++        return 0;
++    }
++    if (halt < 0) {
++        /* QEMU_HVF_WFI_HALT=1: the previous behaviour, for comparison. */
++        const char *e = getenv("QEMU_HVF_WFI_HALT");
++        halt = e && *e == '1';
++    }
+     if (cpu_has_work(cpu)) {
+         /*
+          * Don't bother to go into our "low power state" if
+@@ -2364,7 +2410,7 @@ static int hvf_wfi(CPUState *cpu)
+                                 &cval);
+         assert_hvf_ok(r);
+ 
+-        if ((ctl & TMR_CTL_ENABLE) && !(ctl & TMR_CTL_IMASK)) {
++        if (!halt && (ctl & TMR_CTL_ENABLE) && !(ctl & TMR_CTL_IMASK)) {
+             uint64_t now = hvf_vtimer_val_raw();
+ 
+             if (cval > now) {
+-- 
+2.56.0
+

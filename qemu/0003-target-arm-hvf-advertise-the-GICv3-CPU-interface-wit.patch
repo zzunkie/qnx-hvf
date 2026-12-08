@@ -1,0 +1,60 @@
+From 9e4f37d93e3d849298064c592baf351a8f4a5548 Mon Sep 17 00:00:00 2001
+From: zzunkie <zzunkie@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 22:13:40 +0900
+Subject: [PATCH 3/6] target/arm/hvf: advertise the GICv3 CPU interface with
+ kernel-irqchip=off
+
+With kernel-irqchip=off and gic-version=3, the guest gets QEMU's GICv3
+and its ICC_* system registers, but ID_AA64PFR0_EL1.GIC reads as 0.
+Guests that read the field to choose between the system registers and a
+memory-mapped CPU interface take the wrong path: QNX 8.0's startup code
+looks for a GICC frame, which a GICv3 does not have, and stops early in
+boot.
+
+TCG fills the field in at read time from env->gicv3state
+(id_aa64pfr0_read()). HVF does not trap ID register reads, and the
+board connects the GIC after the vCPU is created, so set the field when
+the register state is pushed to HVF, which happens after every reset.
+---
+ target/arm/hvf/hvf.c | 18 +++++++++++++++---
+ 1 file changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/target/arm/hvf/hvf.c b/target/arm/hvf/hvf.c
+index 2092598..d77a83f 100644
+--- a/target/arm/hvf/hvf.c
++++ b/target/arm/hvf/hvf.c
+@@ -1079,6 +1079,19 @@ int hvf_arch_put_registers(CPUState *cpu)
+     ret = hv_vcpu_set_vtimer_offset(cpu->accel->fd, hvf_state->vtimer_offset);
+     assert_hvf_ok(ret);
+ 
++    /*
++     * With kernel-irqchip=off the board connects QEMU's GICv3 CPU interface
++     * after the vCPU is created, so ID_AA64PFR0_EL1.GIC is filled in here,
++     * as id_aa64pfr0_read() does for TCG.
++     */
++    if (!hvf_irqchip_in_kernel() && env->gicv3state) {
++        val = FIELD_DP64(GET_IDREG(&arm_cpu->isar, ID_AA64PFR0),
++                         ID_AA64PFR0, GIC, 1);
++        ret = hv_vcpu_set_sys_reg(cpu->accel->fd, HV_SYS_REG_ID_AA64PFR0_EL1,
++                                  val);
++        assert_hvf_ok(ret);
++    }
++
+     return 0;
+ }
+ 
+@@ -1232,9 +1245,8 @@ static bool hvf_arm_get_host_cpu_features(ARMHostCPUFeatures *ahcf)
+ 
+     /*
+      * On HVF, kernel-irqchip implies GICv3.
+-     * The kernel-irqchip=off,gic-version=3 legacy case also supports
+-     * the host CPU interface but advertising it in ID_AA64PFR0_EL1
+-     * is not implemented yet.
++     * In the kernel-irqchip=off,gic-version=3 case, ID_AA64PFR0_EL1.GIC
++     * is set in hvf_arch_put_registers() once the GIC is connected.
+      */
+ 
+     if (hvf_irqchip_in_kernel()) {
+-- 
+2.56.0
+

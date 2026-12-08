@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""qnx-hvf-mcp: qnx-hvf's build and test commands as tools for a coding agent,
+over the Model Context Protocol (JSON-RPC on stdin and stdout).
+
+    claude mcp add qnx-hvf -- <this repository>/bin/qnx-hvf-mcp
+
+Tools:
+  build  qnx-hvf cmake <src> <build>: configure and build a CMake project for QNX
+  test   qnx-hvf ctest <image dir> <build> --hang N, or the same with
+         --target user@host: the project's tests in QNX, with the report of
+         every test that hangs (each thread's wait, its source line, the
+         cycle or priority inversion) and the path of its report.html; with
+         inversions MS (--inversions), a test that ran to its end fails when a
+         priority inversion held one of its threads that long
+
+QNX_HVF_IMAGE and QNX_HVF_MCP_TARGET give the image directory or the target
+when a call names neither. Python standard library only.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+QNX_HVF = os.path.join(HERE, "qnx-hvf")
+LIMIT = 60000   # characters of command output returned to the agent
+
+TOOLS = [
+    {"name": "build",
+     "description": "Configure and build a CMake project for QNX 8.0 aarch64 with the SDP's qcc "
+                    "(qnx-hvf cmake). Its tests are then run in QNX by the test tool.",
+     "inputSchema": {"type": "object", "required": ["src", "build"], "properties": {
+         "src": {"type": "string", "description": "source directory (absolute path)"},
+         "build": {"type": "string", "description": "build directory (absolute path)"},
+         "defines": {"type": "array", "items": {"type": "string"},
+                     "description": "extra -D options, e.g. CMAKE_BUILD_TYPE=Debug"}}}},
+    {"name": "test",
+     "description": "Run a built project's ctest tests in QNX: in the QNX guest on this Mac "
+                    "(image) or on another QNX 8.0 aarch64 system over ssh (target). A test still "
+                    "running after `hang` seconds is stopped, and its report says what each of its "
+                    "threads waits for (from QNX's pidin and kernel trace), the function and source "
+                    "line each waits at, and the cycle of waits or the priority inversion, if any. "
+                    "With `inversions`, a test that ran to its end also fails when one of its threads "
+                    "waited that many milliseconds for a lower-priority thread that was ready to run "
+                    "while a thread between the two priorities ran (from the kernel trace). "
+                    "A crashing test shows its backtrace.",
+     "inputSchema": {"type": "object", "required": ["build"], "properties": {
+         "build": {"type": "string", "description": "build directory from the build tool"},
+         "image": {"type": "string", "description": "image directory from qnx-hvf image"},
+         "target": {"type": "string", "description": "user@host[:port] of a QNX target"},
+         "hang": {"type": "integer", "description": "seconds before a test counts as hung (default 5)"},
+         "inversions": {"type": "integer", "description": "milliseconds of priority inversion that fail "
+                                                          "a test that ran to its end (default: not checked)"},
+         "tests": {"type": "string", "description": "ctest -R regular expression of the tests to run"}}}},
+]
+
+
+def run(argv, timeout):
+    try:
+        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, errors="replace", timeout=timeout)
+        out, code = p.stdout, p.returncode
+    except subprocess.TimeoutExpired as e:
+        out, code = (e.stdout or "") if isinstance(e.stdout, str) else "", None
+        out += f"\n(stopped after {timeout} s)"
+    if len(out) > LIMIT:
+        out = out[:LIMIT // 2] + "\n[... output shortened ...]\n" + out[-LIMIT // 2:]
+    return out, code
+
+
+def call(name, args):
+    if name == "build":
+        argv = [QNX_HVF, "cmake", args["src"], args["build"]] + [f"-D{d}" for d in args.get("defines", [])]
+        out, code = run(argv, 1800)
+        return f"$ {' '.join(argv[1:])}\n{out}\nexit status {code}", code != 0
+    if name == "test":
+        target = args.get("target") or (None if args.get("image") else os.environ.get("QNX_HVF_MCP_TARGET"))
+        image = args.get("image") or os.environ.get("QNX_HVF_IMAGE")
+        if not target and not image:
+            return "Name an image directory (image) or a target (target).", True
+        where = ["--target", target] if target else [image]
+        argv = [QNX_HVF, "ctest", *where, args["build"], "--hang", str(args.get("hang") or 5)]
+        if args.get("inversions"):
+            argv += ["--inversions", str(args["inversions"])]
+        if args.get("tests"):
+            argv += ["-R", args["tests"]]
+        start = time.time()
+        out, code = run(argv, 3600)
+        pages = []
+        for root, dirs, files in os.walk(args["build"]):
+            if root.endswith(".hang") and "report.html" in files:
+                f = os.path.join(root, "report.html")
+                if os.path.getmtime(f) >= start:
+                    pages.append(f)
+        text = f"$ {' '.join(argv[1:])}\n{out}\nctest exit status {code}"
+        if pages:
+            text += "\nreport pages: " + ", ".join(sorted(pages))
+        return text, False
+    return f"unknown tool {name}", True
+
+
+def main():
+    for line in sys.stdin:
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if "id" not in msg:
+            continue   # a notification
+        method, params, res = msg.get("method"), msg.get("params") or {}, None
+        if method == "initialize":
+            res = {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
+                   "capabilities": {"tools": {}},
+                   "serverInfo": {"name": "qnx-hvf", "version": "1"}}
+        elif method == "tools/list":
+            res = {"tools": TOOLS}
+        elif method == "tools/call":
+            text, err = call(params.get("name"), params.get("arguments") or {})
+            res = {"content": [{"type": "text", "text": text}], "isError": err}
+        elif method == "ping":
+            res = {}
+        if res is None:
+            reply = {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": f"no method {method}"}}
+        else:
+            reply = {"jsonrpc": "2.0", "id": msg["id"], "result": res}
+        sys.stdout.write(json.dumps(reply) + "\n")
+        sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

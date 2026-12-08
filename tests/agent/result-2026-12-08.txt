@@ -1,0 +1,204 @@
+# tests/agent/run.sh root@<board> hang|priority <work>, 2026-12-08: Claude Code (claude -p, the model below) with
+# qnx-hvf-mcp's build and test tools and Read/Edit/Glob/Grep, no shell, on a copy of the example without the
+# comments that say what goes wrong; the tests run on a Raspberry Pi 4 running QNX's quick start target image
+# through ctest --target. Below: summary.py of each transcript (tool calls in order, the head of each result,
+# the agent's last message), then the diff of the copy against the example.
+
+== examples/hang
+claude exit 0
+model: claude-opus-5-5, 12 tool calls
+
+[1] ToolSearch {"query": "select:mcp__qnx-hvf__build,mcp__qnx-hvf__test"}
+    
+
+[2] Glob {"pattern": "**/*"}
+    config.h
+    test_level.c
+    test_reload.c
+
+[3] mcp__qnx-hvf__build {"src": "/Users/Shared/hvfdemo/agent-hang/src", "build": "/Users/Shared/hvfdemo/agent-hang/build"}
+
+[4] Read {"file_path": "/Users/Shared/hvfdemo/agent-hang/src/config.c"}
+    1	#include <pthread.h>
+    2	#include <signal.h>
+    3	#include <sys/neutrino.h>
+
+[5] Read {"file_path": "/Users/Shared/hvfdemo/agent-hang/src/config.h"}
+    1	/* A config service: a thread in this process answers "what is the log
+    2	 * level?" on a QNX channel, and a logger process asks it before it writes. */
+    3	int config_start(void);        /* start the config thread and the logger */
+
+[6] Read {"file_path": "/Users/Shared/hvfdemo/agent-hang/src/test_reload.c"}
+    1	#include <stdio.h>
+    2	#include "config.h"
+    3	
+
+[7] Read {"file_path": "/Users/Shared/hvfdemo/agent-hang/src/test_level.c"}
+    1	#include <stdio.h>
+    2	#include "config.h"
+    3	
+
+[8] Read {"file_path": "/Users/Shared/hvfdemo/agent-hang/src/CMakeLists.txt"}
+    1	cmake_minimum_required(VERSION 3.16)
+    2	project(config_service C)
+    3	enable_testing()
+
+[9] mcp__qnx-hvf__test {"build": "/Users/Shared/hvfdemo/agent-hang/build"}
+        Start 1: test_level
+    1/2 Test #1: test_level .......................   Passed    0.17 sec
+        Start 2: test_reload
+    2/2 Test #2: test_reload ......................***Failed    8.79 sec
+    qnx-hvf: test_reload was still running after 5 s, so it was stopped. Its threads were waiting:
+      131739692 tid 1              10r  REPLY  msg_sendv        for 131747885/1 (its child) to reply  config_reload() config.c:77 < main() test_reload.c:8
+      131739692 tid 2 config       10r  MUTEX  sync_mutex_lock  for a mutex 131739692/1 holds         config_thread() config.c:20
+      131747885 (its child) tid 1  10r  REPLY  msg_sendv        for 131739692/2 to reply              logger() config.c:39 < config_start() config.c:54
+    qnx-hvf: the waits form a cycle: 131739692/1 -> 131747885/1 -> 131739692/2 -> 131739692/1
+    qnx-hvf: report.html, thread table and cores in /Users/Shared/hvfdemo/agent-hang/build/test_reload.hang
+    50% tests passed, 1 tests failed out of 2
+    ctest exit status 8
+    report pages: /Users/Shared/hvfdemo/agent-hang/build/test_reload.hang/report.html
+
+[10] Edit {"replace_all": false, "file_path": "/Users/Shared/hvfdemo/agent-hang/src/config.c"}
+  - 	log_level = level;
+  - 	MsgSend(log_coid, "config reloaded", 16, NULL, 0);
+  - 	pthread_mutex_unlock(&config_lock);
+  + 	log_level = level;
+  + 	pthread_mutex_unlock(&config_lock);
+  + 	/* Notify without holding config_lock: the logger asks the config
+  + 	 * thread for the level before replying, and that thread needs the lock. */
+  + 	MsgSend(log_coid, "config reloaded", 16, NULL, 0);
+    The file /Users/Shared/hvfdemo/agent-hang/src/config.c has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[11] mcp__qnx-hvf__build {"src": "/Users/Shared/hvfdemo/agent-hang/src", "build": "/Users/Shared/hvfdemo/agent-hang/build"}
+
+[12] mcp__qnx-hvf__test {"build": "/Users/Shared/hvfdemo/agent-hang/build"}
+        Start 1: test_level
+    1/2 Test #1: test_level .......................   Passed    0.18 sec
+        Start 2: test_reload
+    2/2 Test #2: test_reload ......................   Passed    0.18 sec
+    100% tests passed out of 2
+    ctest exit status 0
+
+last message:
+Both tests now pass in QNX: `test_level` and `test_reload`.
+
+**Why it failed:** `test_reload` hung in a deadlock between the test process and its logger child process. The hang report showed three threads, each waiting on the next:
+
+1. The main thread, in `config_reload()` (`config.c:77`), locked `config_lock` and then sent "config reloaded" to the logger. It waited there for the logger's reply.
+2. Before replying, the logger asks the config thread for the current log level (`config.c:39`). It waited for the config thread's reply.
+3. The config thread needs `config_lock` to read the level (`config.c:20`). The main thread still held it, so all three waited forever.
+
+`test_level` passed because it never calls `config_reload`.
+
+**Fix (in `config.c`):** `config_reload` now releases `config_lock` right after setting `log_level` and only then sends the message to the logger. The lock now only protects the variable while it is being changed. I added a short comment saying why the message must be sent without the lock.
+
+The tool ran the tests on the QNX target at `root@169.254.60.207` over ssh, which is its default, rather than in a local QNX image. The hang report from the failed run is at `/Users/Shared/hvfdemo/agent-hang/build/test_reload.hang/report.html`.
+--- <repo>/examples/hang/config.c
++++ /Users/Shared/hvfdemo/agent-hang/src/config.c
+@@ -74,8 +74,10 @@
+ {
+ 	pthread_mutex_lock(&config_lock);
+ 	log_level = level;
+-	MsgSend(log_coid, "config reloaded", 16, NULL, 0);   /* still holding config_lock */
+ 	pthread_mutex_unlock(&config_lock);
++	/* Notify without holding config_lock: the logger asks the config
++	 * thread for the level before replying, and that thread needs the lock. */
++	MsgSend(log_coid, "config reloaded", 16, NULL, 0);
+ }
+ 
+ void config_stop(void)
+work dir: /Users/Shared/hvfdemo/agent-hang
+
+== examples/priority
+claude exit 0
+model: claude-opus-5-5, 11 tool calls
+
+[1] ToolSearch {"query": "select:mcp__qnx-hvf__build,mcp__qnx-hvf__test"}
+    
+
+[2] Glob {"pattern": "**/*"}
+    sample.h
+    test_sample.c
+    CMakeLists.txt
+
+[3] Read {"file_path": "/Users/Shared/hvfdemo/agent-priority/src/sample.c"}
+    1	#include <pthread.h>
+    2	#include <sched.h>
+    3	#include <sys/neutrino.h>
+
+[4] Read {"file_path": "/Users/Shared/hvfdemo/agent-priority/src/test_sample.c"}
+    1	#include <stdio.h>
+    2	#include "sample.h"
+    3	
+
+[5] Read {"file_path": "/Users/Shared/hvfdemo/agent-priority/src/sample.h"}
+    1	/* A sample service in one process on CPU 0: a server thread at priority 10
+    2	 * answers "the latest sample" on a QNX channel, and a log compressor runs at
+    3	 * priority 20. The caller asks at priority 30, like a control loop. */
+
+[6] Read {"file_path": "/Users/Shared/hvfdemo/agent-priority/src/CMakeLists.txt"}
+    1	cmake_minimum_required(VERSION 3.16)
+    2	project(sample_service C)
+    3	enable_testing()
+
+[7] mcp__qnx-hvf__build {"src": "/Users/Shared/hvfdemo/agent-priority/src", "build": "/Users/Shared/hvfdemo/agent-priority/build"}
+
+[8] mcp__qnx-hvf__test {"build": "/Users/Shared/hvfdemo/agent-priority/build"}
+        Start 1: test_sample
+    1/1 Test #1: test_sample ......................***Failed    7.96 sec
+    qnx-hvf: test_sample was still running after 5 s, so it was stopped. Its threads were waiting:
+      131129388 tid 1           30f  REPLY    msg_sendv  for 131129388/2 to reply    sample_read() sample.c:62 < main() test_sample.c:8
+      131129388 tid 2 server    10f  READY               ready to run on CPU 0 only  sample_server() sample.c:23
+      131129388 tid 3 compress  20f  RUNNING             running on CPU 0            log_compressor() sample.c:37
+    qnx-hvf: priority inversion: 131129388/1 (30f) waits for 131129388/2 (10f), which is ready to run, but 131129388/3 (20f) holds CPU 0, its only CPU
+    qnx-hvf: 131129388/2 received the message and kept its own priority, as on a channel with _NTO_CHF_FIXED_PRIORITY
+    qnx-hvf: report.html, thread table and cores in /Users/Shared/hvfdemo/agent-priority/build/test_sample.hang
+    0% tests passed, 1 tests failed out of 1
+    ctest exit status 8
+    report pages: /Users/Shared/hvfdemo/agent-priority/build/test_sample.hang/report.html
+
+[9] Edit {"replace_all": false, "file_path": "/Users/Shared/hvfdemo/agent-priority/src/sample.c"}
+  - 	chid = ChannelCreate(_NTO_CHF_FIXED_PRIORITY);
+  + 	/* No _NTO_CHF_FIXED_PRIORITY: the server must inherit the client's
+  + 	 * priority while serving it, or the priority-20 compressor starves the
+  + 	 * priority-10 server and the priority-30 caller waits (priority inversion). */
+  + 	chid = ChannelCreate(0);
+    The file /Users/Shared/hvfdemo/agent-priority/src/sample.c has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[10] mcp__qnx-hvf__build {"src": "/Users/Shared/hvfdemo/agent-priority/src", "build": "/Users/Shared/hvfdemo/agent-priority/build"}
+
+[11] mcp__qnx-hvf__test {"build": "/Users/Shared/hvfdemo/agent-priority/build"}
+        Start 1: test_sample
+    1/1 Test #1: test_sample ......................   Passed    0.19 sec
+    100% tests passed out of 1
+    ctest exit status 0
+
+last message:
+The test was failing because of a priority inversion. It passes now: 1 of 1 tests in 0.19 s, down from a forced stop after the 5 s hang limit.
+
+**Cause:** All three threads run only on CPU 0. In `sample.c`, the channel was created with `ChannelCreate(_NTO_CHF_FIXED_PRIORITY)`, and that flag turns off QNX's priority inheritance for messages.
+- The test's main thread (priority 30) calls `MsgSend` and blocks until the server replies.
+- The server thread (priority 10) receives the message, but because of the flag it stays at priority 10 instead of taking on the caller's 30.
+- The log compressor (priority 20) is busy for 60 s and keeps CPU 0, so the server can't run. The caller is stuck waiting on a lower-priority thread.
+
+The qnx-hvf hang report showed exactly this: main waiting for a reply, server ready but not running, compressor running on CPU 0.
+
+**Fix** (`sample.c:46`): I changed the call to `ChannelCreate(0)` and added a comment explaining why. Without the flag, the server takes on the caller's priority 30 while handling the request, gets ahead of the compressor, replies with 42, and drops back to 10.
+
+The full hang report from the failing run is in `/Users/Shared/hvfdemo/agent-priority/build/test_sample.hang/report.html`.
+--- <repo>/examples/priority/sample.c
++++ /Users/Shared/hvfdemo/agent-priority/src/sample.c
+@@ -43,8 +43,10 @@
+ {
+ 	pthread_t t;
+ 	on_cpu0_at(30);
+-	/* The server answers at its own priority, whoever asks. */
+-	chid = ChannelCreate(_NTO_CHF_FIXED_PRIORITY);
++	/* No _NTO_CHF_FIXED_PRIORITY: the server must inherit the client's
++	 * priority while serving it, or the priority-20 compressor starves the
++	 * priority-10 server and the priority-30 caller waits (priority inversion). */
++	chid = ChannelCreate(0);
+ 	coid = ConnectAttach(0, 0, chid, _NTO_SIDE_CHANNEL, 0);
+ 	if (chid < 0 || coid < 0)
+ 		return -1;
+work dir: /Users/Shared/hvfdemo/agent-priority

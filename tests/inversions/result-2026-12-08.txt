@@ -1,0 +1,427 @@
+# tests/inversions, 2026-12-08: the five tests of src/ with qnx-hvf ctest --inversions 50 -j4, five rounds each, in three places (qnx-hvf drops -j4 for the check and runs the tests one at a time). check.py counts the runs in which the check said what each source expects. The same tests from a Linux host are in tests/linux/result-2026-12-08.txt.
+
+## In the guest on the Mac: tests/inversions/run.sh <image dir> 5 <work>
+
+test                       right  what it does
+i01_fixed_channel            5/5  On CPU 0 only: a thread at priority 30 asks a server at priority 10 on a channel with _NTO_CHF_FIXED_PRIORITY, while a thread at priority 20 runs for 300 ms. The test passes, late.
+i02_inheriting_channel       5/5  The same, on a channel created without _NTO_CHF_FIXED_PRIORITY: the server runs at the sender's priority, 30, and answers before the thread at priority 20 gets CPU 0 back.
+i03_no_spinner               5/5  A fixed-priority channel, but nothing between priorities 10 and 30 wants CPU 0: the server answers at once.
+i04_other_cpu                5/5  A fixed-priority channel, and the thread at priority 20 runs on CPU 1 only: the server has CPU 0 and answers at once.
+i05_own_budget               5/5  i01_fixed_channel with a budget of its own: CMakeLists.txt sets QNX_HVF_INVERSIONS=500 in this test's ENVIRONMENT property, so the 300 ms it is held stays within its budget and the test passes.
+all                        25/25
+
+== round 1
+qnx-hvf: with --inversions the tests run one at a time
+qnx-hvf: the guest runs the tests from <work>/build (shared, no copies)
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    0.93 sec
+qnx-hvf: 757781/1 (30f) waited 289 ms for 757781/2 (10f), which was ready to run for 289 ms of it while 757781/3 (20f) on CPU 0 ran
+qnx-hvf: 757781/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    0.68 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    0.66 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    0.67 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    0.89 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   3.84 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+== round 2
+qnx-hvf: with --inversions the tests run one at a time
+qnx-hvf: the guest runs the tests from <work>/build (shared, no copies)
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    0.93 sec
+qnx-hvf: 757781/1 (30f) waited 289 ms for 757781/2 (10f), which was ready to run for 289 ms of it while 757781/3 (20f) on CPU 0 ran
+qnx-hvf: 757781/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    0.67 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    0.68 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    0.67 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    0.91 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   3.86 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+== round 3
+qnx-hvf: with --inversions the tests run one at a time
+qnx-hvf: the guest runs the tests from <work>/build (shared, no copies)
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    0.92 sec
+qnx-hvf: 757781/1 (30f) waited 289 ms for 757781/2 (10f), which was ready to run for 289 ms of it while 757781/3 (20f) on CPU 0 ran
+qnx-hvf: 757781/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    0.68 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    0.68 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    0.70 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    0.89 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   3.86 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+== round 4
+qnx-hvf: with --inversions the tests run one at a time
+qnx-hvf: the guest runs the tests from <work>/build (shared, no copies)
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    0.93 sec
+qnx-hvf: 757781/1 (30f) waited 289 ms for 757781/2 (10f), which was ready to run for 289 ms of it while 757781/3 (20f) on CPU 0 ran
+qnx-hvf: 757781/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    0.67 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    0.67 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    0.67 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    0.99 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   3.93 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+== round 5
+qnx-hvf: with --inversions the tests run one at a time
+qnx-hvf: the guest runs the tests from <work>/build (shared, no copies)
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    0.92 sec
+qnx-hvf: 757781/1 (30f) waited 290 ms for 757781/2 (10f), which was ready to run for 290 ms of it while 757781/3 (20f) on CPU 0 ran
+qnx-hvf: 757781/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    0.68 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    0.69 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    0.68 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    0.92 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   3.89 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+## On QNX under Ubuntu 24.04's QEMU package in a Linux container (none of our patches): QNX_HVF_TARGET_SUITE=inversions tests/target/run.sh <image dir> 5 <work>
+
+target: QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20), TCG, in a Linux container
+target: QNX noname 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
+
+test                       right  what it does
+i01_fixed_channel            5/5  On CPU 0 only: a thread at priority 30 asks a server at priority 10 on a channel with _NTO_CHF_FIXED_PRIORITY, while a thread at priority 20 runs for 300 ms. The test passes, late.
+i02_inheriting_channel       5/5  The same, on a channel created without _NTO_CHF_FIXED_PRIORITY: the server runs at the sender's priority, 30, and answers before the thread at priority 20 gets CPU 0 back.
+i03_no_spinner               5/5  A fixed-priority channel, but nothing between priorities 10 and 30 wants CPU 0: the server answers at once.
+i04_other_cpu                5/5  A fixed-priority channel, and the thread at priority 20 runs on CPU 1 only: the server has CPU 0 and answers at once.
+i05_own_budget               5/5  i01_fixed_channel with a budget of its own: CMakeLists.txt sets QNX_HVF_INVERSIONS=500 in this test's ENVIRONMENT property, so the 300 ms it is held stays within its budget and the test passes.
+all                        25/25
+
+== round 1
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    1.88 sec
+qnx-hvf: 749589/1 (30f) waited 289 ms for 749589/2 (10f), which was ready to run for 288 ms of it while 749589/3 (20f) on CPU 0 ran
+qnx-hvf: 749589/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    1.50 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    1.48 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    1.49 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    1.73 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   8.07 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+== round 2
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    1.74 sec
+qnx-hvf: 1900565/1 (30f) waited 289 ms for 1900565/2 (10f), which was ready to run for 288 ms of it while 1900565/3 (20f) on CPU 0 ran
+qnx-hvf: 1900565/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    1.52 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    1.51 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    1.53 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    2.47 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   8.77 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+== round 3
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    2.49 sec
+qnx-hvf: 3026965/1 (30f) waited 287 ms for 3026965/2 (10f), which was ready to run for 287 ms of it while 3026965/3 (20f) on CPU 0 ran
+qnx-hvf: 3026965/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    1.89 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    1.78 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    1.65 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    1.89 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   9.71 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+== round 4
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    1.86 sec
+qnx-hvf: 4177941/1 (30f) waited 290 ms for 4177941/2 (10f), which was ready to run for 290 ms of it while 4177941/3 (20f) on CPU 0 ran
+qnx-hvf: 4177941/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    1.48 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    1.49 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    1.56 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    1.97 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   8.36 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+== round 5
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    1.86 sec
+qnx-hvf: 5328917/1 (30f) waited 288 ms for 5328917/2 (10f), which was ready to run for 287 ms of it while 5328917/3 (20f) on CPU 0 ran
+qnx-hvf: 5328917/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    1.47 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    1.46 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    1.46 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    1.69 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   7.93 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+## On a Raspberry Pi 4 Model B (8 GB) running QNX's quick start target image (2026-09-02), over ssh from the Mac: tests/inversions/run.sh root@<board> 5 <work>
+
+target: QNX qnxpi 8.0.0 2026/06/05-16:21:14EDT RaspberryPi4B aarch64le
+CPU:AARCH64 Release:8.0.0  FreeMem:7426MB/8128MB BootTime:Jan 01 00:00:00 UTC 1970
+
+test                       right  what it does
+i01_fixed_channel            5/5  On CPU 0 only: a thread at priority 30 asks a server at priority 10 on a channel with _NTO_CHF_FIXED_PRIORITY, while a thread at priority 20 runs for 300 ms. The test passes, late.
+i02_inheriting_channel       5/5  The same, on a channel created without _NTO_CHF_FIXED_PRIORITY: the server runs at the sender's priority, 30, and answers before the thread at priority 20 gets CPU 0 back.
+i03_no_spinner               5/5  A fixed-priority channel, but nothing between priorities 10 and 30 wants CPU 0: the server answers at once.
+i04_other_cpu                5/5  A fixed-priority channel, and the thread at priority 20 runs on CPU 1 only: the server has CPU 0 and answers at once.
+i05_own_budget               5/5  i01_fixed_channel with a budget of its own: CMakeLists.txt sets QNX_HVF_INVERSIONS=500 in this test's ENVIRONMENT property, so the 300 ms it is held stays within its budget and the test passes.
+all                        25/25
+
+== round 1
+qnx-hvf: with --inversions the tests run one at a time
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    1.46 sec
+qnx-hvf: 194506796/1 (30f) waited 289 ms for 194506796/2 (10f), which was ready to run for 288 ms of it while 194506796/3 (20f) on CPU 0 ran
+qnx-hvf: 194506796/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    1.11 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    1.12 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    1.12 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    1.48 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   6.30 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+== round 2
+qnx-hvf: with --inversions the tests run one at a time
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    1.49 sec
+qnx-hvf: 195440684/1 (30f) waited 288 ms for 195440684/2 (10f), which was ready to run for 287 ms of it while 195440684/3 (20f) on CPU 0 ran
+qnx-hvf: 195440684/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    1.13 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    1.12 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    1.12 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    1.44 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   6.31 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+== round 3
+qnx-hvf: with --inversions the tests run one at a time
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    1.48 sec
+qnx-hvf: 196374572/1 (30f) waited 289 ms for 196374572/2 (10f), which was ready to run for 288 ms of it while 196374572/3 (20f) on CPU 0 ran
+qnx-hvf: 196374572/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    1.14 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    1.11 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    1.11 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    1.51 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   6.36 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+== round 4
+qnx-hvf: with --inversions the tests run one at a time
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    1.52 sec
+qnx-hvf: 197308460/1 (30f) waited 289 ms for 197308460/2 (10f), which was ready to run for 288 ms of it while 197308460/3 (20f) on CPU 0 ran
+qnx-hvf: 197308460/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    1.24 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    1.10 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    1.12 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    1.61 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   6.60 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest
+
+== round 5
+qnx-hvf: with --inversions the tests run one at a time
+Test project <work>/build
+    Start 1: i01_fixed_channel
+1/5 Test #1: i01_fixed_channel ................***Failed    1.46 sec
+qnx-hvf: 198242348/1 (30f) waited 289 ms for 198242348/2 (10f), which was ready to run for 288 ms of it while 198242348/3 (20f) on CPU 0 ran
+qnx-hvf: 198242348/2 kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: i01_fixed_channel ran to its end, but a priority inversion held it 50 ms or more (report.html and trace in <work>/build/i01_fixed_channel.inversions)
+
+    Start 2: i02_inheriting_channel
+2/5 Test #2: i02_inheriting_channel ...........   Passed    1.22 sec
+    Start 3: i03_no_spinner
+3/5 Test #3: i03_no_spinner ...................   Passed    1.13 sec
+    Start 4: i04_other_cpu
+4/5 Test #4: i04_other_cpu ....................   Passed    1.15 sec
+    Start 5: i05_own_budget
+5/5 Test #5: i05_own_budget ...................   Passed    1.48 sec
+
+80% tests passed, 1 tests failed out of 5
+
+Total Test time (real) =   6.44 sec
+
+The following tests FAILED:
+	  1 - i01_fixed_channel (Failed)
+Errors while running CTest

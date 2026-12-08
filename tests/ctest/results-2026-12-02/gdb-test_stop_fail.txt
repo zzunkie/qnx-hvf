@@ -1,0 +1,17 @@
+$ qnx-hvf gdb ./test_stop_fail -batch -ex run -ex bt
+Remote target is little-endian
+Remote: /tmp/test_stop_fail
+[New pid 8519699 tid 1]
+[==========] tests: Running 3 test(s).
+[ RUN      ] test_stop_fails_when_not_returned_values_exist
+Program received signal SIGSEGV, Segmentation fault.
+#0-#3  (inside the C library: strlen, called from vsnprintf for the %s)
+#4  0x00000000100c8c30 in vcmocka_print_error (format=0x100cc238 "%s:%zu: note: remaining item was declared here\n", args=...) at <work>/cmocka/src/cmocka.c:3909
+#5  0x00000000100c97bc in cmocka_print_error (format=0x100cc238 "%s:%zu: note: remaining item was declared here\n") at <work>/cmocka/src/cmocka.c:4262
+#6  0x00000000100c3180 in check_for_leftover_values (map_head=0x110c1958, error_message=0x100cc130 "Has remaining non-returned values", number_of_symbol_names=1) at <work>/cmocka/src/cmocka.c:1131
+#7  0x00000000100c1edc in has_leftover_values (test_name=0x100cbf30 "test_stop_fails_when_not_returned_values_exist") at <work>/cmocka/src/cmocka.c:712
+#8  0x00000000100cb238 in cmocka_run_one_test_or_fixture (function_name=0x100cbf30 "test_stop_fails_when_not_returned_values_exist", test_func=0x100c1474 <test_stop_fails_when_not_returned_values_exist>, setup_func=0x0, teardown_func=0x0, state=0x780ad180 <__main_arena+1040>, heap_check_point=0x0) at <work>/cmocka/src/cmocka.c:5020
+#9  0x00000000100cb474 in cmocka_run_one_tests (test_state=0x780ad170 <__main_arena+1024>) at <work>/cmocka/src/cmocka.c:5111
+#10 0x00000000100cb9d8 in _cmocka_run_group_tests (group_name=0x100cbf28 "tests", tests=0x81d10, num_tests=3, group_setup=0x0, group_teardown=0x0) at <work>/cmocka/src/cmocka.c:5250
+#11 0x00000000100c160c in main () at <work>/cmocka/tests/test_stop_fail.c:89
+[Inferior 1 (pid 8519699) detached]

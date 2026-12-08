@@ -1,0 +1,675 @@
+#!/usr/bin/env python3
+"""qnx-hvf-nfsd: share Mac directories with the QNX guest over NFSv3.
+
+QNX's own NFS client (fs-nfs3, in every mkqnximage image) mounts them, so a
+program built on the Mac runs in the guest from its Mac path, without a copy,
+and what it writes (gcov counters, test output) lands in the Mac directory.
+
+The server runs as you, needs no root and listens on 127.0.0.1 only. One TCP
+port answers all three RPC programs NFS needs: the port mapper, MOUNT v3 and
+NFS v3. qnx-hvf run --share starts it and points the guest at it.
+
+Usage: qnx-hvf-nfsd [--port N] [--guest-addr A --nfs-port N] DIR [DIR...]
+  --port N        port to listen on (default 0: any free port; printed on stdout)
+  --guest-addr A  address and port the guest reaches this server at, for the
+  --nfs-port N    port mapper's answers (default: 127.0.0.1 and the port above)
+Only the given directories and what is below them can be mounted and reached.
+"""
+import errno
+import os
+import socket
+import stat
+import struct
+import sys
+import threading
+import time
+
+PMAP_PROG, MOUNT_PROG, NFS_PROG = 100000, 100005, 100003
+REG, DIR, BLK, CHR, LNK, SOCK, FIFO = 1, 2, 3, 4, 5, 6, 7
+OK = 0
+ERR = {errno.EPERM: 1, errno.ENOENT: 2, errno.EIO: 5, errno.ENXIO: 6, errno.EACCES: 13,
+       errno.EEXIST: 17, errno.EXDEV: 18, errno.ENODEV: 19, errno.ENOTDIR: 20, errno.EISDIR: 21,
+       errno.EINVAL: 22, errno.EFBIG: 27, errno.ENOSPC: 28, errno.EROFS: 30, errno.EMLINK: 31,
+       errno.ENAMETOOLONG: 63, errno.ENOTEMPTY: 66, errno.EDQUOT: 69, errno.ESTALE: 70}
+BADHANDLE, NOTSUPP, SERVERFAULT = 10001, 10004, 10006
+MAX_IO = 65536
+VERF = os.urandom(8)  # write verifier: changes when the server restarts
+LOG = os.environ.get('QNX_HVF_NFSD_LOG')  # set: one line per NFS call on stderr
+LOG_NAME = {}
+
+
+class NfsError(Exception):
+    def __init__(self, status):
+        self.status = status
+
+
+def nfs_status(e):
+    return ERR.get(e.errno, 5) if isinstance(e, OSError) else SERVERFAULT
+
+
+class Unpacker:
+    def __init__(self, data):
+        self.d, self.i = data, 0
+
+    def u32(self):
+        v, = struct.unpack_from('>I', self.d, self.i)
+        self.i += 4
+        return v
+
+    def u64(self):
+        v, = struct.unpack_from('>Q', self.d, self.i)
+        self.i += 8
+        return v
+
+    def fixed(self, n):
+        v = self.d[self.i:self.i + n]
+        if len(v) != n:
+            raise struct.error('short')
+        self.i += (n + 3) & ~3
+        return v
+
+    def opaque(self):
+        return self.fixed(self.u32())
+
+    def string(self):
+        return self.opaque().decode('utf-8', 'surrogateescape')
+
+    def time(self):
+        return self.u32() * 1_000_000_000 + self.u32()
+
+
+class Packer:
+    def __init__(self):
+        self.parts = []
+
+    def u32(self, v):
+        self.parts.append(struct.pack('>I', v & 0xffffffff))
+
+    def u64(self, v):
+        self.parts.append(struct.pack('>Q', v & 0xffffffffffffffff))
+
+    def fixed(self, b):
+        self.parts.append(b + b'\0' * (-len(b) % 4))
+
+    def opaque(self, b):
+        self.u32(len(b))
+        self.fixed(b)
+
+    def string(self, s):
+        self.opaque(s.encode('utf-8', 'surrogateescape'))
+
+    def time(self, ns):
+        self.u32(ns // 1_000_000_000)
+        self.u32(ns % 1_000_000_000)
+
+    def bytes(self):
+        return b''.join(self.parts)
+
+
+class Exports:
+    """Paths of the handles given out. A handle is (st_dev, st_ino): it stays
+    valid while that file is at the recorded path; a file replaced by a new
+    one (a rebuilt program) gets a new handle."""
+
+    def __init__(self, dirs):
+        self.roots = [os.path.realpath(d) for d in dirs]
+        self.paths = {}
+        self.lock = threading.Lock()
+
+    def within(self, path):
+        return any(path == r or path.startswith(r.rstrip('/') + '/') for r in self.roots)
+
+    def handle(self, path, st=None):
+        st = st or os.lstat(path)
+        fh = struct.pack('>QQ', st.st_dev, st.st_ino)
+        with self.lock:
+            self.paths[fh] = path
+        return fh
+
+    def path(self, fh):
+        with self.lock:
+            p = self.paths.get(fh)
+        if p is None:
+            raise NfsError(BADHANDLE if len(fh) != 16 else 70)
+        try:
+            st = os.lstat(p)
+        except OSError:
+            raise NfsError(70)
+        if struct.pack('>QQ', st.st_dev, st.st_ino) != fh:
+            raise NfsError(70)
+        return p, st
+
+    def moved(self, old, new):
+        with self.lock:
+            for fh, p in list(self.paths.items()):
+                if p == old or p.startswith(old + '/'):
+                    self.paths[fh] = new + p[len(old):]
+
+    def child(self, dpath, name):
+        if LOG:
+            LOG_NAME[threading.get_ident()] = name
+        if name in ('', '.') :
+            return dpath
+        if name == '..':
+            parent = os.path.dirname(dpath)
+            return dpath if dpath in self.roots or not self.within(parent) else parent
+        if '/' in name or '\0' in name:
+            raise NfsError(22)
+        return os.path.join(dpath, name)
+
+
+def ftype(mode):
+    for test, t in ((stat.S_ISREG, REG), (stat.S_ISDIR, DIR), (stat.S_ISLNK, LNK), (stat.S_ISBLK, BLK),
+                    (stat.S_ISCHR, CHR), (stat.S_ISSOCK, SOCK), (stat.S_ISFIFO, FIFO)):
+        if test(mode):
+            return t
+    return REG
+
+
+def fattr(p, st):
+    p.u32(ftype(st.st_mode))
+    p.u32(stat.S_IMODE(st.st_mode))
+    # APFS counts every entry of a directory in its link count; with that
+    # count, a directory emptied a moment earlier could not be removed from
+    # the guest (tests/share/run.sh). 1 is the usual "not counted" value.
+    p.u32(1 if stat.S_ISDIR(st.st_mode) else st.st_nlink)
+    p.u32(st.st_uid)
+    p.u32(st.st_gid)
+    p.u64(st.st_size)
+    p.u64(st.st_blocks * 512)
+    p.u32(os.major(st.st_rdev) if st.st_rdev else 0)
+    p.u32(os.minor(st.st_rdev) if st.st_rdev else 0)
+    p.u64(st.st_dev)
+    p.u64(st.st_ino)
+    p.time(st.st_atime_ns)
+    p.time(st.st_mtime_ns)
+    p.time(st.st_ctime_ns)
+
+
+def post_attr(p, path, st=None):
+    try:
+        st = st or os.lstat(path)
+    except (OSError, TypeError):
+        p.u32(0)
+        return
+    p.u32(1)
+    fattr(p, st)
+
+
+def pre_attr(path):
+    try:
+        return os.lstat(path)
+    except OSError:
+        return None
+
+
+def wcc(p, path, before):
+    if before is None:
+        p.u32(0)
+    else:
+        p.u32(1)
+        p.u64(before.st_size)
+        p.time(before.st_mtime_ns)
+        p.time(before.st_ctime_ns)
+    post_attr(p, path)
+
+
+def read_sattr(u):
+    a = {}
+    if u.u32():
+        a['mode'] = u.u32()
+    if u.u32():
+        a['uid'] = u.u32()
+    if u.u32():
+        a['gid'] = u.u32()
+    if u.u32():
+        a['size'] = u.u64()
+    for key in ('atime', 'mtime'):
+        how = u.u32()
+        if how == 1:
+            a[key] = None  # server time
+        elif how == 2:
+            a[key] = u.time()
+    return a
+
+
+def apply_sattr(path, a):
+    if 'size' in a and not os.path.islink(path):
+        os.truncate(path, a['size'])
+    if 'mode' in a and not os.path.islink(path):
+        os.chmod(path, a['mode'] & 0o7777)
+    # Ownership stays with the user the server runs as: the guest's root is
+    # not root here. A chown to that same user is accepted, others are ignored.
+    if 'atime' in a or 'mtime' in a:
+        st = os.lstat(path)
+        now = time.time_ns()
+        at = a.get('atime', st.st_atime_ns)
+        mt = a.get('mtime', st.st_mtime_ns)
+        os.utime(path, ns=(now if at is None else at, now if mt is None else mt), follow_symlinks=False)
+
+
+class Nfs:
+    def __init__(self, exports, nfs_port, guest_addr):
+        self.ex = exports
+        self.nfs_port = nfs_port
+        self.guest_addr = guest_addr
+
+    # ---- port mapper (v2 GETPORT) and rpcbind (v3/v4 GETADDR) ----
+    def pmap(self, vers, proc, u, p):
+        if proc == 0:
+            return
+        if vers == 2 and proc == 3:  # GETPORT(prog, vers, prot, port)
+            prog, _v, prot, _ = u.u32(), u.u32(), u.u32(), u.u32()
+            p.u32(self.nfs_port if prog in (NFS_PROG, MOUNT_PROG) and prot == 6 else 0)
+            return
+        if vers in (3, 4) and proc == 3:  # GETADDR(rpcb)
+            prog, _v, netid = u.u32(), u.u32(), u.string()
+            u.string(); u.string()
+            ok = prog in (NFS_PROG, MOUNT_PROG) and netid == 'tcp'
+            p.string(f'{self.guest_addr}.{self.nfs_port >> 8}.{self.nfs_port & 255}' if ok else '')
+            return
+        raise ProcUnavail()
+
+    # ---- MOUNT v3 ----
+    def mount(self, vers, proc, u, p):
+        if proc == 0 or proc in (3, 4):  # NULL, UMNT, UMNTALL
+            return
+        if proc == 1:  # MNT
+            path = os.path.realpath(u.string())
+            if not self.ex.within(path) or not os.path.isdir(path):
+                p.u32(13 if not self.ex.within(path) else 2)
+                return
+            p.u32(0)
+            p.opaque(self.ex.handle(path))
+            p.u32(1)
+            p.u32(1)  # AUTH_UNIX
+            return
+        if proc == 2:  # DUMP
+            p.u32(0)
+            return
+        if proc == 5:  # EXPORT
+            for r in self.ex.roots:
+                p.u32(1)
+                p.string(r)
+                p.u32(0)
+            p.u32(0)
+            return
+        raise ProcUnavail()
+
+    # ---- NFS v3 ----
+    def nfs(self, vers, proc, u, p):
+        if proc == 0:
+            return
+        fn = self.PROCS.get(proc)
+        if fn is None:
+            raise ProcUnavail()
+        body = Packer()
+        status = OK
+        try:
+            fn(self, u, body)
+        except NfsError as e:
+            status = e.status
+        except OSError as e:
+            status = nfs_status(e)
+        if LOG:
+            print(f'nfs {fn.__name__} {LOG_NAME.get(threading.get_ident(), "")} -> {status}', file=sys.stderr, flush=True)
+            LOG_NAME.pop(threading.get_ident(), None)
+        if status != OK:
+            body = self.fail_body(proc, u, status)
+        p.u32(status)
+        p.parts.extend(body.parts)
+
+    def fail_body(self, proc, u, e):
+        # Results for the error case: the attributes the client may use.
+        b = Packer()
+        if proc in (1,):
+            pass
+        elif proc in (2, 7, 8, 9, 10, 11, 12, 13, 21):
+            b.u32(0); b.u32(0)  # wcc_data with nothing
+        elif proc == 14:
+            b.u32(0); b.u32(0); b.u32(0); b.u32(0)
+        elif proc == 15:
+            b.u32(0); b.u32(0); b.u32(0)
+        else:
+            b.u32(0)  # post_op_attr absent
+        return b
+
+    def getattr(self, u, p):
+        _, st = self.ex.path(u.opaque())
+        fattr(p, st)
+
+    def setattr(self, u, p):
+        path, st = self.ex.path(u.opaque())
+        a = read_sattr(u)
+        if u.u32():  # guard: ctime must match
+            if u.time() != st.st_ctime_ns:
+                raise NfsError(10002)
+        apply_sattr(path, a)
+        wcc(p, path, st)
+
+    def lookup(self, u, p):
+        dpath, dst = self.ex.path(u.opaque())
+        name = u.string()
+        path = self.ex.child(dpath, name)
+        try:
+            st = os.lstat(path)
+        except OSError as e:
+            raise NfsError(nfs_status(e)) from None
+        p.opaque(self.ex.handle(path, st))
+        post_attr(p, path, st)
+        post_attr(p, dpath)
+
+    def access(self, u, p):
+        path, st = self.ex.path(u.opaque())
+        want = u.u32()
+        got = 0
+        if os.access(path, os.R_OK, follow_symlinks=False):
+            got |= 0x1 | (0x2 if stat.S_ISDIR(st.st_mode) else 0)
+        if os.access(path, os.W_OK, follow_symlinks=False):
+            got |= 0x4 | 0x8 | (0x10 if stat.S_ISDIR(st.st_mode) else 0)
+        if os.access(path, os.X_OK, follow_symlinks=False):
+            got |= 0x20 | (0x2 if stat.S_ISDIR(st.st_mode) else 0)
+        post_attr(p, path, st)
+        p.u32(want & got)
+
+    def readlink(self, u, p):
+        path, st = self.ex.path(u.opaque())
+        target = os.readlink(path)
+        post_attr(p, path, st)
+        p.string(target)
+
+    def read(self, u, p):
+        path, st = self.ex.path(u.opaque())
+        off, count = u.u64(), min(u.u32(), MAX_IO)
+        if not stat.S_ISREG(st.st_mode):
+            raise NfsError(21 if stat.S_ISDIR(st.st_mode) else 22)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            data = os.pread(fd, count, off)
+        finally:
+            os.close(fd)
+        post_attr(p, path)
+        p.u32(len(data))
+        p.u32(1 if off + len(data) >= st.st_size else 0)
+        p.opaque(data)
+
+    def write(self, u, p):
+        path, st = self.ex.path(u.opaque())
+        off, _count, _stable = u.u64(), u.u32(), u.u32()
+        data = u.opaque()
+        if not stat.S_ISREG(st.st_mode):
+            raise NfsError(21 if stat.S_ISDIR(st.st_mode) else 22)
+        fd = os.open(path, os.O_WRONLY | os.O_NOFOLLOW)
+        try:
+            n = os.pwrite(fd, data, off)
+        finally:
+            os.close(fd)
+        wcc(p, path, st)
+        p.u32(n)
+        p.u32(2)  # FILE_SYNC: written through to the Mac file before the reply
+        p.fixed(VERF)
+
+    def _created(self, p, path, dpath, dbefore):
+        st = os.lstat(path)
+        p.u32(1)
+        p.opaque(self.ex.handle(path, st))
+        post_attr(p, path, st)
+        wcc(p, dpath, dbefore)
+
+    def create(self, u, p):
+        dpath, dst = self.ex.path(u.opaque())
+        path = self.ex.child(dpath, u.string())
+        how = u.u32()
+        a = read_sattr(u) if how in (0, 1) else {}
+        if how == 2:
+            u.fixed(8)  # EXCLUSIVE: the verifier is not kept; O_EXCL gives the same answer once
+        # O_NOFOLLOW: a symlink in a shared directory is never followed here,
+        # so nothing outside the shared directories is written through one.
+        flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | (os.O_EXCL if how in (1, 2) else 0)
+        fd = os.open(path, flags, a.get('mode', 0o644) & 0o7777)
+        os.close(fd)
+        apply_sattr(path, {k: v for k, v in a.items() if k != 'mode'})
+        self._created(p, path, dpath, dst)
+
+    def mkdir(self, u, p):
+        dpath, dst = self.ex.path(u.opaque())
+        path = self.ex.child(dpath, u.string())
+        a = read_sattr(u)
+        os.mkdir(path, a.get('mode', 0o755) & 0o7777)
+        self._created(p, path, dpath, dst)
+
+    def symlink(self, u, p):
+        dpath, dst = self.ex.path(u.opaque())
+        path = self.ex.child(dpath, u.string())
+        read_sattr(u)
+        os.symlink(u.string(), path)
+        self._created(p, path, dpath, dst)
+
+    def remove(self, u, p):
+        dpath, dst = self.ex.path(u.opaque())
+        path = self.ex.child(dpath, u.string())
+        if os.path.isdir(path) and not os.path.islink(path):
+            raise NfsError(21)
+        os.unlink(path)
+        wcc(p, dpath, dst)
+
+    def rmdir(self, u, p):
+        dpath, dst = self.ex.path(u.opaque())
+        os.rmdir(self.ex.child(dpath, u.string()))
+        wcc(p, dpath, dst)
+
+    def rename(self, u, p):
+        fdir, fst = self.ex.path(u.opaque())
+        old = self.ex.child(fdir, u.string())
+        tdir, tst = self.ex.path(u.opaque())
+        new = self.ex.child(tdir, u.string())
+        os.rename(old, new)
+        self.ex.moved(old, new)
+        wcc(p, fdir, fst)
+        wcc(p, tdir, tst)
+
+    def link(self, u, p):
+        path, st = self.ex.path(u.opaque())
+        dpath, dst = self.ex.path(u.opaque())
+        os.link(path, self.ex.child(dpath, u.string()))
+        post_attr(p, path)
+        wcc(p, dpath, dst)
+
+    def _entries(self, dpath):
+        names = ['.', '..'] + sorted(os.listdir(dpath))
+        return names
+
+    def readdir(self, u, p, plus=False):
+        dpath, dst = self.ex.path(u.opaque())
+        cookie = u.u64()
+        u.fixed(8)
+        if plus:
+            u.u32()
+        limit = u.u32()
+        names = self._entries(dpath)
+        post_attr(p, dpath, dst)
+        p.fixed(b'\0' * 8)  # cookie verifier: cookies are positions in the sorted list
+        used = 128
+        i = cookie
+        while i < len(names):
+            name = names[i]
+            path = self.ex.child(dpath, name)
+            try:
+                st = os.lstat(path)
+            except OSError:
+                i += 1
+                continue
+            entry = Packer()
+            entry.u32(1)
+            entry.u64(st.st_ino)
+            entry.string(name)
+            entry.u64(i + 1)
+            if plus:
+                entry.u32(1)
+                fattr(entry, st)
+                entry.u32(1)
+                entry.opaque(self.ex.handle(path, st))
+            b = entry.bytes()
+            if used + len(b) > limit:
+                if i == cookie:
+                    raise NfsError(10005)  # TOOSMALL
+                break
+            used += len(b)
+            p.parts.append(b)
+            i += 1
+        p.u32(0)
+        p.u32(1 if i >= len(names) else 0)
+
+    def readdirplus(self, u, p):
+        self.readdir(u, p, plus=True)
+
+    def fsstat(self, u, p):
+        path, st = self.ex.path(u.opaque())
+        s = os.statvfs(path)
+        post_attr(p, path, st)
+        for v in (s.f_blocks * s.f_frsize, s.f_bfree * s.f_frsize, s.f_bavail * s.f_frsize,
+                  s.f_files, s.f_ffree, s.f_favail):
+            p.u64(v)
+        p.u32(0)
+
+    def fsinfo(self, u, p):
+        path, st = self.ex.path(u.opaque())
+        post_attr(p, path, st)
+        for v in (MAX_IO, MAX_IO, 4096, MAX_IO, MAX_IO, 4096, MAX_IO):
+            p.u32(v)
+        p.u64(1 << 62)
+        p.time(1)
+        p.u32(0x1 | 0x2 | 0x8 | 0x10)  # LINK, SYMLINK, HOMOGENEOUS, CANSETTIME
+
+    def pathconf(self, u, p):
+        path, st = self.ex.path(u.opaque())
+        post_attr(p, path, st)
+        p.u32(32767)
+        p.u32(255)
+        p.u32(1)  # no_trunc
+        p.u32(1)  # chown_restricted
+        p.u32(0)  # case_insensitive: reported as the guest sees it
+        p.u32(1)  # case_preserving
+
+    def commit(self, u, p):
+        path, st = self.ex.path(u.opaque())
+        wcc(p, path, st)
+        p.fixed(VERF)
+
+    def mknod(self, u, p):
+        raise NfsError(NOTSUPP)
+
+    PROCS = {1: getattr, 2: setattr, 3: lookup, 4: access, 5: readlink, 6: read, 7: write,
+             8: create, 9: mkdir, 10: symlink, 11: mknod, 12: remove, 13: rmdir, 14: rename,
+             15: link, 16: readdir, 17: readdirplus, 18: fsstat, 19: fsinfo, 20: pathconf,
+             21: commit}
+
+
+class ProcUnavail(Exception):
+    pass
+
+
+PROGRAMS = {PMAP_PROG: ((2, 4), 'pmap'), MOUNT_PROG: ((3, 3), 'mount'), NFS_PROG: ((3, 3), 'nfs')}
+
+
+def handle_call(server, msg):
+    u = Unpacker(msg)
+    xid, mtype = u.u32(), u.u32()
+    if mtype != 0:
+        return None
+    p = Packer()
+    p.u32(xid)
+    p.u32(1)  # REPLY
+    rpcvers, prog, vers, proc = u.u32(), u.u32(), u.u32(), u.u32()
+    if rpcvers != 2:
+        p.u32(1); p.u32(0); p.u32(2); p.u32(2)  # MSG_DENIED, RPC_MISMATCH 2..2
+        return p.bytes()
+    u.u32(); u.opaque()  # credentials (AUTH_UNIX or none; the guest's root is accepted as you)
+    u.u32(); u.opaque()  # verifier
+    p.u32(0)  # MSG_ACCEPTED
+    p.u32(0); p.u32(0)  # verifier AUTH_NONE
+    if prog not in PROGRAMS:
+        p.u32(1)  # PROG_UNAVAIL
+        return p.bytes()
+    (lo, hi), name = PROGRAMS[prog]
+    if not lo <= vers <= hi:
+        p.u32(2); p.u32(lo); p.u32(hi)
+        return p.bytes()
+    body = Packer()
+    try:
+        getattr(server, name)(vers, proc, u, body)
+    except ProcUnavail:
+        p.u32(3)
+        return p.bytes()
+    except (struct.error, UnicodeError, IndexError):
+        p.u32(4)  # GARBAGE_ARGS
+        return p.bytes()
+    p.u32(0)  # SUCCESS
+    p.parts.extend(body.parts)
+    return p.bytes()
+
+
+def recv_exact(conn, n):
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = conn.recv(n - len(buf))
+        if not chunk:
+            raise EOFError
+        buf += chunk
+    return bytes(buf)
+
+
+def serve_conn(server, conn):
+    try:
+        while True:
+            msg = b''
+            while True:
+                hdr, = struct.unpack('>I', recv_exact(conn, 4))
+                size = hdr & 0x7fffffff
+                if size > 4 * MAX_IO or len(msg) + size > 8 * MAX_IO:
+                    return
+                msg += recv_exact(conn, size)
+                if hdr & 0x80000000:
+                    break
+            reply = handle_call(server, msg)
+            if reply is not None:
+                conn.sendall(struct.pack('>I', 0x80000000 | len(reply)) + reply)
+    except (EOFError, ConnectionError, OSError):
+        pass
+    finally:
+        conn.close()
+
+
+def main(argv):
+    port, nfs_port, guest_addr, dirs = 0, None, '127.0.0.1', []
+    it = iter(argv)
+    for a in it:
+        if a == '--port':
+            port = int(next(it))
+        elif a == '--nfs-port':
+            nfs_port = int(next(it))
+        elif a == '--guest-addr':
+            guest_addr = next(it)
+        elif a in ('-h', '--help'):
+            print(__doc__.strip())
+            return 0
+        else:
+            dirs.append(a)
+    if not dirs or not all(os.path.isdir(d) for d in dirs):
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    ls = socket.socket()
+    ls.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    ls.bind(('127.0.0.1', port))
+    ls.listen(16)
+    port = ls.getsockname()[1]
+    server = Nfs(Exports(dirs), nfs_port or port, guest_addr)
+    print(port, flush=True)
+    while True:
+        conn, _ = ls.accept()
+        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        threading.Thread(target=serve_conn, args=(server, conn), daemon=True).start()
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,953 @@
+#!/usr/bin/env python3
+"""qnx-hvf-hang: what a program that stopped making progress in the guest waits on.
+
+qnx-hvf exec runs this when a program outlives QNX_HVF_HANG seconds.
+
+  qnx-hvf-hang trace start|stop <ssh port> [ssh options...]
+      start QNX's tracelogger in the guest in ring mode, with the thread and
+      message-passing classes of kernel events only (unless a tracelogger
+      already runs there: the kernel has one trace session), or stop it
+  qnx-hvf-hang collect <ssh port> <pid file in the guest> <out dir> [ssh options...]
+      read every thread's state, kernel call, blocked-on value, priority,
+      CPU and runmask with pidin, follow the program's threads to the
+      processes and threads they wait on, have dumper write a core of each
+      process of that program (it keeps running), then kill the program and
+      its children, save the kernel trace (trace.kev) and start a new one;
+      copy the cores and the thread table (threads.json) to <out dir>
+  qnx-hvf-hang save <ssh port> <out dir> [ssh options...]
+      stop the trace, copy it to <out dir>/trace.kev and start a new one
+  qnx-hvf-hang inversions <out dir> <pid> <ms>
+      for a program that ran to its end (pid), print each message one of its
+      threads waited on while the thread that received it was ready to run
+      at a lower priority and a thread of a priority between the two ran, if
+      that took at least <ms> milliseconds, and write <out dir>/report.html
+      with the longest one over the program's threads; exit 1 if there was
+      one. Needs the trace in wide mode (QNX_HVF_TRACE_WIDE=1 when it
+      starts), printed by traceprinter into <out dir>/trace.txt
+  qnx-hvf-hang report <out dir> <seconds>
+      print one line per waiting thread, with its priority and the function
+      and source line from the backtraces gdb wrote next to the cores
+      (<core>.bt), the cycle the waits form, if any, and a priority
+      inversion, if a thread waits for a lower-priority one that is ready to
+      run while higher-priority threads hold every CPU it may use. pidin
+      gives only the receiving process for a REPLY wait; the thread that
+      received the message comes from the kernel trace, printed by the SDP's
+      traceprinter into trace.txt. The same report goes into
+      <out dir>/report.html, with the waits drawn as a graph and the
+      program's threads over the traced time
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+STATES_WITH_PID = ("REPLY", "SEND")   # pidin's Blocked column is the server's pid
+
+# Kernel events in a ring of 512 buffers of 16 KB per CPU, kept until the
+# logger stops. -F turns classes off: kernel calls, interrupts, processes,
+# system, hypervisor. Left: thread states and message passing. On a Raspberry
+# Pi 4, 128 buffers held only the last 6 s of CPU 0, where the kernel's own
+# threads run most, so a test's first messages were gone by the time it hung.
+TRACE_KEV = "/dev/shmem/qnx-hvf-trace.kev"
+TRACE_ON = "/dev/shmem/qnx-hvf-trace.on"
+TRACE_CMD = f"tracelogger -r -k 512 -F1 -F2 -F3 -F7 -F8 -f {TRACE_KEV}"
+# Wide mode adds each thread's priority to its events, for inversions().
+if os.environ.get("QNX_HVF_TRACE_WIDE"):
+    TRACE_CMD = TRACE_CMD.replace("-r ", "-r -w ")
+
+
+# The QNX system: the guest on this Mac, or another target (qnx-hvf ctest --target).
+TARGET = os.environ.get("QNX_HVF_TARGET") or "root@127.0.0.1"
+
+
+def guest(port, opts, cmd):
+    r = subprocess.run(["ssh", "-p", port, *opts, TARGET, cmd],
+                       capture_output=True, text=True, timeout=60)
+    return r.stdout
+
+
+def trace_start(port, opts):
+    guest(port, opts, f"pidin -p tracelogger -F '%a' | grep -q '[0-9]' && exit 0; rm -f {TRACE_KEV}; "
+                      f"touch {TRACE_ON}; {TRACE_CMD} </dev/null >/dev/null 2>&1 &")
+
+
+def trace_stop(port, opts, keep=False):
+    """Stop our logger, which then writes the ring to TRACE_KEV; True if it ran.
+    SIGTERM, since a non-interactive bash (root's shell on QNX's Raspberry Pi
+    image) starts background commands with SIGINT ignored."""
+    r = guest(port, opts, f"test -f {TRACE_ON} || exit 0; rm -f {TRACE_ON}; slay -s TERM -Q tracelogger; i=0; "
+                          f"while pidin -p tracelogger -F '%a' | grep -q '[0-9]' && [ $i -lt 100 ]; do "
+                          f"sleep 0.1; i=$((i + 1)); done; echo stopped" + ("" if keep else f"; rm -f {TRACE_KEV}"))
+    return r.strip() == "stopped"
+
+
+def parse_pidin(text):
+    threads = []
+    for line in text.splitlines():
+        f = [x.strip() for x in line.split("|", 9)]
+        if len(f) != 10 or not f[0].isdigit():
+            continue
+        pid, ppid, tid, name, state, kcall, blocked, prio, cpu, path = f
+        threads.append({"pid": int(pid), "ppid": int(ppid) if ppid.isdigit() else 0, "tid": int(tid),
+                        "name": "" if name == tid else name, "state": state, "kcall": kcall,
+                        "blocked": blocked, "prio": prio, "cpu": int(cpu) if cpu.isdigit() else None,
+                        "path": path})
+    return threads
+
+
+def parse_runmasks(text):
+    """(pid, tid) -> runmask, from pidin -F '%a %b %i'."""
+    masks, cur = {}, None
+    for line in text.splitlines():
+        m = re.match(r"\s*(\d+)\s+(\d+)\s*$", line)
+        if m:
+            cur = (int(m.group(1)), int(m.group(2)))
+            continue
+        m = re.match(r"\s*Runmask\s*:\s*(0x[0-9a-fA-F]+)", line)
+        if m and cur:
+            masks[cur] = int(m.group(1), 16)
+    return masks
+
+
+def prio_of(t):
+    m = re.match(r"(\d+)", t.get("prio") or "")
+    return int(m.group(1)) if m else None
+
+
+def waits_on(t):
+    """(pid, tid or None) the thread waits on, from pidin's Blocked column:
+    the server of a message, the owner of a mutex, the thread being joined."""
+    if t["state"] in STATES_WITH_PID and t["blocked"].isdigit():
+        return int(t["blocked"]), None
+    if t["state"] == "MUTEX":
+        m = re.search(r"\b(\d+)-(\d+)\b", t["blocked"])
+        if m:
+            return int(m.group(1)), int(m.group(2))
+    if t["state"] == "JOIN" and t["blocked"].isdigit():
+        return t["pid"], int(t["blocked"])
+    return None
+
+
+# States a thread leaves only when another thread or process acts.
+WOKEN_BY_OTHERS = ("DEAD", "MUTEX", "CONDVAR", "SEM", "JOIN", "REPLY", "SEND", "RECEIVE",
+                   "SIGSUSPEND", "SIGWAITINFO", "STOPPED", "INTR")
+
+
+def save(port, out, opts):
+    """Stop the trace, copy it to <out>/trace.kev and start a new one."""
+    os.makedirs(out, exist_ok=True)
+    if trace_stop(port, opts, keep=True):
+        subprocess.run(["scp", "-q", "-P", port, *opts, f"{TARGET}:{TRACE_KEV}", out + "/trace.kev"],
+                       capture_output=True)
+        trace_start(port, opts)
+
+
+def collect(port, pidfile, out, opts):
+    pid = int(guest(port, opts, f"cat {pidfile}").strip())
+    threads = parse_pidin(guest(port, opts, "pidin -F '%a|%e|%b|%h|%J|%K|%B|%p|%l|%n'"))
+    by_pid = {}
+    for t in threads:
+        by_pid.setdefault(t["pid"], []).append(t)
+    if pid not in by_pid:
+        sys.exit(f"qnx-hvf-hang: pid {pid} is gone")
+    path = by_pid[pid][0]["path"]
+    # The program, its children, and the processes their threads wait on,
+    # except procnto (pid 1), as far as ten processes.
+    family = {pid}
+    grew = True
+    while grew:
+        grew = False
+        for p, ts in by_pid.items():
+            if p not in family and ts[0]["ppid"] in family:
+                family.add(p)
+                grew = True
+    seen, queue = [], sorted(family)
+    while queue and len(seen) < 10:
+        p = queue.pop(0)
+        if p in seen or p not in by_pid:
+            continue
+        seen.append(p)
+        for t in by_pid[p]:
+            w = waits_on(t)
+            if w and w[0] != 1 and w[0] not in seen:
+                queue.append(w[0])
+    masks = parse_runmasks(guest(port, opts, " ".join(f"pidin -p {p} -F '%a %b %i';" for p in seen)))
+    for p in seen:
+        for t in by_pid[p]:
+            t["runmask"] = masks.get((t["pid"], t["tid"]))
+    dumped = [p for p in seen if by_pid[p][0]["path"] == path]
+    d = f"/tmp/qnx-hvf-hang.{pid}"
+    kill = " ".join(str(p) for p in sorted(family, reverse=True))
+    # The shell that kills the program prints its pid first: the report reads
+    # the trace only up to where that shell starts running.
+    cut = guest(port, opts, f"echo $$; rm -rf {d}; mkdir -p {d} && for p in {' '.join(map(str, dumped))}; do "
+                      f"dumper -I -d {d} -p $p; done; kill -9 {kill}; sleep 0.2; "
+                      # In examples/priority, kill -9 took effect only once the thread
+                      # holding the CPU was lowered, so lower the threads still running.
+                      f"for p in {kill}; do pidin -p $p -F '%b %J' 2>/dev/null | while read t s; do "
+                      f"[ \"$s\" = RUNNING ] && slay -f -Q -s KILL -T $t -P 1 $p; done; done; rm -f {pidfile}")
+    subprocess.run(["scp", "-q", "-P", port, *opts, f"{TARGET}:{d}/*.core", out + "/"],
+                   capture_output=True)
+    guest(port, opts, f"rm -rf {d}")
+    # The messages behind the REPLY waits were received before the program
+    # hung; the trace so far shows by which thread. Stopped only now, since
+    # tracelogger cannot write a CPU's events while starved threads hold it.
+    # A new trace serves later tests.
+    if trace_stop(port, opts, keep=True):
+        subprocess.run(["scp", "-q", "-P", port, *opts, f"{TARGET}:{TRACE_KEV}", out + "/trace.kev"],
+                       capture_output=True)
+        trace_start(port, opts)
+    cut = cut.split()[0] if cut.split() and cut.split()[0].isdigit() else None
+    with open(os.path.join(out, "threads.json"), "w") as f:
+        json.dump({"pid": pid, "path": path, "processes": seen, "trace_cut_pid": cut and int(cut),
+                   "threads": [t for p in seen for t in by_pid[p]],
+                   "running": [t for t in threads if t["state"] == "RUNNING"]}, f, indent=1)
+
+
+def frames(out):
+    """(pid, tid) -> [(function, file, line)] of the program's own frames."""
+    res = {}
+    for fn in os.listdir(out):
+        if not fn.endswith(".core.bt"):
+            continue
+        cur = None
+        for line in open(os.path.join(out, fn), errors="replace"):
+            m = re.match(r"Thread \d+ \(pid (\d+) tid (\d+)\)", line)
+            if m:
+                cur = (int(m.group(1)), int(m.group(2)))
+                res[cur] = []
+                continue
+            m = re.match(r"#\d+\s+(?:0x[0-9a-f]+ in )?(\S+) \(.*\) at (\S+):(\d+)", line)
+            if cur and m and not m.group(2).startswith("/builds/"):
+                res[cur].append((m.group(1), os.path.basename(m.group(2)), m.group(3), m.group(2)))
+    return res
+
+
+def receivers(out, cut=None):
+    """(pid, tid) of a sender -> (pid, tid, how) of the thread that received
+    its last message and has not replied, from traceprinter's text of the
+    kernel trace; None without a trace. SND_MESSAGE comes from the sending
+    thread with the server's pid and the rcvid. A server thread waiting in
+    MsgReceive gets the message in the send itself, and the kernel then runs
+    it on that CPU ("run") or, if it cannot run yet, makes it ready
+    ("ready"); REC_MESSAGE comes from it once it runs ("rec"), with the same
+    pid and rcvid. A thread that was already ready before the send (one that
+    was preempted) is not the receiver. tests/kinds/receivers.py checks
+    "run" and "ready" against the REC_MESSAGE that follows; report() takes a
+    "ready" one only if pidin still shows it ready to run."""
+    path = os.path.join(out, "trace.txt")
+    if not os.path.exists(path):
+        return None
+    ev = re.compile(r"t:0x[0-9a-f]+ CPU:(\d+) (\w+)\s*:(\w+)\s+(.*)")
+    running, pending, got, sent, ready = {}, {}, {}, {}, set()
+    for line in open(path, errors="replace"):
+        m = ev.match(line)
+        if not m:
+            continue
+        cpu, cls, what, args = m.groups()
+        a = dict(re.findall(r"(\w+):(0x[0-9a-f]+|\d+)", args))
+        if cls == "THREAD" and "tid" in a:
+            p, tid = int(a["pid"]), int(a["tid"])
+            if what == "THRUNNING" and p == cut:
+                break   # the shell that kills the program: later events do not count
+            if what == "THRUNNING":
+                running[cpu] = (p, tid)
+                if cpu in sent:
+                    sender, srv, before = sent.pop(cpu)
+                    if srv[0] == p and pending.get(srv) == sender and (p, tid) not in before:
+                        got[sender] = (p, tid, "run")
+                ready.discard((p, tid))
+            elif what == "THREADY":
+                if cpu in sent:
+                    sender, srv, before = sent[cpu]
+                    if srv[0] == p and pending.get(srv) == sender and sender not in got:
+                        got[sender] = (p, tid, "ready")
+                ready.add((p, tid))
+            continue
+        elif cls != "COMM" or cpu not in running or "pid" not in a:
+            continue
+        elif what == "SND_MESSAGE":
+            srv = (int(a["pid"]), a.get("rcvid"))
+            pending[srv] = running[cpu]
+            sent[cpu] = (running[cpu], srv, {r for r in ready if r[0] == srv[0]})
+            got.pop(running[cpu], None)
+        elif what == "REC_MESSAGE":
+            sender = pending.pop((int(a["pid"]), a.get("rcvid")), None)
+            if sender and running[cpu][0] == int(a["pid"]):
+                got[sender] = (*running[cpu], "rec")
+        elif what in ("REPLY_MESSAGE", "MSG_ERROR") and "tid" in a:
+            got.pop((int(a["pid"]), int(a["tid"])), None)
+    return got
+
+
+def report(out, seconds):
+    data = json.load(open(os.path.join(out, "threads.json")))
+    pid, threads = data["pid"], data["threads"]
+    # exec runs a copy as /tmp/qnx-hvf.<n>.<name> when the directory is not shared.
+    name = re.sub(r"^qnx-hvf\.\d+\.", "", os.path.basename(data["path"]))
+    fr = frames(out)
+    rec = receivers(out, data.get("trace_cut_pid"))
+    by_pid = {}
+    for t in threads:
+        by_pid.setdefault(t["pid"], []).append(t)
+    key = lambda t: (t["pid"], t["tid"])
+
+    def label(p, tid=None):
+        p_ = f"{p}/{tid}" if tid is not None else str(p)
+        if p == pid:
+            return p_
+        ts = by_pid.get(p)
+        if ts and ts[0]["ppid"] == pid and ts[0]["path"] == data["path"]:
+            return f"{p_} (its child)"
+        return f"{p_} ({os.path.basename(ts[0]['path'])})" if ts else p_
+
+    def thread(p, tid):
+        return next((x for x in by_pid.get(p, []) if x["tid"] == tid), None)
+
+    def traced(t):
+        """(pid, tid) that received t's message, if the trace shows it; that
+        thread may have exited since (a resource manager's pool shrinks)."""
+        w = waits_on(t)
+        r = (rec or {}).get(key(t))
+        if t["state"] != "REPLY" or not w or not r or r[0] != w[0]:
+            return None
+        if r[2] == "ready" and (thread(r[0], r[1]) or {}).get("state") != "READY":
+            return None
+        return r[0], r[1]
+
+    def receiver(t):
+        """The thread that received t's message, if the trace shows it."""
+        r = traced(t)
+        return r and thread(*r)
+
+    def cpus(t):
+        m = t.get("runmask")
+        return [i for i in range(64) if m >> i & 1] if m else None
+
+    # The threads a thread waits for, each with whether that is known: the
+    # mutex owner, the joined thread (pidin) or the receiver of its message
+    # (kernel trace) is; without the trace, each thread of the server that is
+    # not waiting for a message may have it, those not in a send of their own
+    # first.
+    def nexts(t):
+        w = waits_on(t)
+        if not w:
+            return []
+        if w[1] is not None:
+            return [(x, True) for x in by_pid.get(w[0], []) if x["tid"] == w[1]]
+        if traced(t):
+            r = receiver(t)
+            return [(r, True)] if r else []
+        busy = [x for x in by_pid.get(w[0], []) if x["state"] != "RECEIVE" and key(x) != key(t)]
+        return [(x, False) for x in sorted(busy, key=lambda x: x["state"] in STATES_WITH_PID)]
+
+    # The program's threads, its children's threads that are not waiting for
+    # a message, and the threads those wait for, as far as the waits go.
+    shown = [t for t in threads if t["pid"] == pid]
+    shown += [t for t in threads if t["pid"] != pid and label(t["pid"]).endswith("(its child)")
+              and t["state"] != "RECEIVE"]
+    i = 0
+    while i < len(shown):
+        for x, _ in nexts(shown[i]):
+            if all(key(x) != key(s) for s in shown):
+                shown.append(x)
+        i += 1
+
+    print(f"qnx-hvf: {name} was still running after {seconds} s, so it was stopped. Its threads were waiting:")
+    rows, notes = [], []
+
+    def note(line):
+        print(line)
+        notes.append(line)
+    for t in shown:
+        w = waits_on(t)
+        r = receiver(t)
+        if w and t["state"] == "JOIN":
+            what = f"for {label(w[0], w[1])} to exit"
+        elif w and w[1] is not None:
+            what = f"for a mutex {w[0]}/{w[1]} holds"
+        elif r:
+            what = f"for {label(r['pid'], r['tid'])} to reply"
+        elif w:
+            what = f"for {label(w[0])} to {'reply' if t['state'] == 'REPLY' else 'receive'}"
+        elif t["state"] == "RUNNING" and t.get("cpu") is not None:
+            what = f"running on CPU {t['cpu']}"
+        elif t["state"] == "READY":
+            c = cpus(t)
+            what = "ready to run" + (f" on CPU {c[0]} only" if c and len(c) == 1 else "")
+        elif t["state"] == "RECEIVE" and t["blocked"].isdigit():
+            what = f"for a message on channel {t['blocked']}"
+        elif t["state"] in ("CONDVAR", "SEM"):
+            a = t["blocked"].strip("()")
+            what = (f"on a {'condition variable' if t['state'] == 'CONDVAR' else 'semaphore'}"
+                    + (f" at {a if a.startswith('0x') else '0x' + a}" if a else ""))
+        elif t["state"] == "NANOSLEEP":
+            what = "sleeping"
+        elif t["state"] == "DEAD":
+            what = "exited, not joined"
+        else:
+            what = t["blocked"]
+        where = " < ".join(f"{f}() {fl}:{ln}" for f, fl, ln, _ in fr.get((t["pid"], t["tid"]), [])[:2])
+        rows.append((f"{label(t['pid'])} tid {t['tid']}" + (f" {t['name']}" if t["name"] else ""),
+                     t.get("prio") or "", t["state"], t["kcall"], what, where))
+    widths = [max(len(r[i]) for r in rows) for i in range(5)]
+    for r in rows:
+        print("  " + "  ".join(r[i].ljust(widths[i]) for i in range(5)) + ("  " + r[5] if r[5] else ""))
+
+    for t in shown:
+        g, w, r = traced(t), waits_on(t), receiver(t)
+        if g and (r is None or r["state"] == "RECEIVE" or (r["state"] == "RUNNING" and r.get("cpu") is not None)):
+            # The server took the message and went on without replying: it
+            # waits for the next one, or pidin caught it running on another.
+            note(f"qnx-hvf: {label(*g)} received the message from {t['pid']}/{t['tid']} and has not replied; "
+                 + ("that thread has exited since" if r is None else "it waits in MsgReceive again"
+                    if r["state"] == "RECEIVE" else f"it is running on CPU {r['cpu']} now"))
+        elif t["state"] == "SEND" and w and not any(x["state"] == "RECEIVE" for x in by_pid.get(w[0], [])):
+            note(f"qnx-hvf: no thread of {label(w[0])} waits in MsgReceive, so none receives "
+                 f"the message of {t['pid']}/{t['tid']}")
+        elif t["pid"] == pid and t["state"] in ("CONDVAR", "SEM"):
+            others = [x for x in by_pid[pid] if key(x) != key(t)]
+            if all(x["state"] in WOKEN_BY_OTHERS for x in others):
+                note(f"qnx-hvf: the other threads of {pid} have exited or are blocked, "
+                     f"so only another process could wake {t['pid']}/{t['tid']}")
+
+    loop = cycle(by_pid.get(pid, []), nexts, key, rec, note)
+    inv = inversion(threads, data.get("running", []), nexts, key, cpus, receiver, note)
+    lanes = [t for t in threads if t["pid"] == pid or (t["ppid"] == pid and t["path"] == data["path"])]
+    page(out, pid, name, seconds, shown, rows, nexts, key, label, fr, loop, inv, notes,
+         lanes, data.get("trace_cut_pid"), rec)
+
+
+CSS = """:root{--bg:#ffffff;--fg:#1f2328;--dim:#59636e;--line:#d1d9e0;--red:#cf222e;--amber:#9a6700;--box:#f6f8fa;--blue:#0969da}
+@media (prefers-color-scheme: dark){:root{--bg:#0d1117;--fg:#e6edf3;--dim:#9198a1;--line:#3d444d;--red:#ff7b72;--amber:#d29922;--box:#151b23;--blue:#4493f8}}
+body{background:var(--bg);color:var(--fg);font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:24px}
+h1{font-size:20px;margin:0 0 4px} p.sub{color:var(--dim);margin:0 0 16px}
+svg{max-width:100%;height:auto;display:block;margin:0 0 20px}
+rect.t{fill:var(--box);stroke:var(--line);stroke-width:1.5} rect.t.loop{stroke:var(--red);stroke-width:2}
+text{fill:var(--fg);font-size:13px} text.n{font-weight:600} text.s,text.f{fill:var(--dim);font:12px ui-monospace,Menlo,monospace}
+text.c{font:12px ui-monospace,Menlo,monospace}
+path.e{fill:none;stroke:var(--dim);stroke-width:1.6} path.e.loop{stroke:var(--red);stroke-width:2.2} path.e.maybe{stroke-dasharray:5 4}
+path.e.cpu{stroke-dasharray:2 3} path.e.inv{stroke:var(--amber);stroke-width:2.2}
+text.el{fill:var(--dim);font-size:12px;text-anchor:middle;paint-order:stroke;stroke:var(--bg);stroke-width:4px} text.el.loop{fill:var(--red)} text.el.inv{fill:var(--amber)}
+table{border-collapse:collapse;font:12px ui-monospace,Menlo,monospace;margin:0 0 16px}
+td{border-bottom:1px solid var(--line);padding:4px 10px 4px 0;vertical-align:top;white-space:nowrap}
+ul{padding-left:18px;margin:0} li{margin:0 0 4px}
+p.cause{font-size:16px;font-weight:600;margin:0 0 6px} h2{font-size:15px;margin:8px 0 4px}
+rect.run{fill:var(--blue)} rect.ready{fill:var(--amber)} line.w{stroke:var(--line);stroke-width:1.5} line.g{stroke:var(--line);stroke-width:1;stroke-dasharray:2 4}
+text.ln{font:12px ui-monospace,Menlo,monospace} text.st{fill:var(--dim);font:12px ui-monospace,Menlo,monospace}
+text.ax{fill:var(--dim);font-size:11px;text-anchor:middle} text.ax.end{text-anchor:end}
+path.msg{stroke:var(--dim);stroke-width:1.4;fill:none} circle.msg{fill:var(--bg);stroke:var(--fg);stroke-width:1.5}
+.key{color:var(--dim);font-size:12px;margin:0 0 20px} .key i{display:inline-block;width:14px;height:10px;border-radius:2px;margin:0 5px 0 12px;vertical-align:baseline}
+rect.band{fill:var(--dim);opacity:.12}
+"""
+
+
+def timeline(out, lanes, cut, rec, label, band=None, arrows=(), end_label="stopped"):
+    """SVG of the program's threads over the traced time, up to the stop:
+    when each ran and when it was ready to run, from the kernel trace's
+    THRUNNING and THREADY events, and where each one that still waits for a
+    reply sent its last message. band: (start, end) in trace cycles, a
+    stretch shaded across all lanes; arrows: (from lane, to lane, time) for
+    messages. "" without a trace."""
+    import html
+    esc = html.escape
+    try:
+        with open(os.path.join(out, "trace.kev"), "rb") as f:
+            hz = int(re.search(rb"TRACE_CYCLES_PER_SEC::(\d+)", f.read(8192)).group(1))
+        lines = open(os.path.join(out, "trace.txt"), errors="replace")
+    except (OSError, AttributeError):
+        return ""
+    want = {(t["pid"], t["tid"]) for t in lanes}
+    ev = re.compile(r"t:0x([0-9a-f]+) CPU:(\d+) (\w+)\s*:(\w+)\s+(.*)")
+    oncpu, ready, seg, sent, end = {}, {}, {k: [] for k in want}, {}, None
+    for line in lines:
+        m = ev.match(line)
+        if not m:
+            continue
+        t, cpu, cls, what = int(m.group(1), 16), m.group(2), m.group(3), m.group(4)
+        a = dict(re.findall(r"(\w+):(0x[0-9a-f]+|\d+)", m.group(5)))
+        end = t
+        if cls == "THREAD" and "tid" in a:
+            k = (int(a["pid"]), int(a["tid"]))
+            if what == "THRUNNING" and k[0] == cut:
+                break   # the shell that stops the program
+            if what == "THRUNNING":
+                prev = oncpu.get(cpu)
+                if prev and prev[0] in want:
+                    seg[prev[0]].append(("run", prev[1], t))
+                oncpu[cpu] = (k, t)
+                r = ready.pop(k, None)
+                if r is not None and k in want:
+                    seg[k].append(("ready", r, t))
+            elif what == "THREADY":
+                ready.setdefault(k, t)
+        elif cls == "COMM" and what == "SND_MESSAGE" and cpu in oncpu and oncpu[cpu][0] in want:
+            sent[oncpu[cpu][0]] = t
+    lines.close()
+    for k, since in oncpu.values():
+        if k in want:
+            seg[k].append(("run", since, end))
+    for k, since in ready.items():
+        if k in want:
+            seg[k].append(("ready", since, end))
+    starts = [s[1] for ss in seg.values() for s in ss]
+    if not starts or end is None:
+        return ""
+    t0 = min(starts)
+    span = max(end - t0, 1)
+    LW, X0, PW, LH = 300, 310, 620, 34   # label width, plot left, plot width, lane height
+    x = lambda t: X0 + (t - t0) / span * PW
+    svg, row = [], {}
+    for i, t in enumerate(lanes):
+        row[(t["pid"], t["tid"])] = i
+    height = len(lanes) * LH + 46
+    step = next(s for s in (0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 60, 1e9) if span / hz / s <= 8)
+    s = 0.0
+    while s * hz <= span:
+        svg.append(f'<line class="g" x1="{x(t0 + s * hz):.1f}" y1="6" x2="{x(t0 + s * hz):.1f}" y2="{len(lanes) * LH + 8}"/>'
+                   f'<text class="ax" x="{x(t0 + s * hz):.1f}" y="{len(lanes) * LH + 26}">{s:g} s</text>')
+        s += step
+    svg.append(f'<text class="ax end" x="{X0 + PW:.1f}" y="{len(lanes) * LH + 42}">{esc(end_label)}</text>')
+    if band:
+        a, b = band
+        svg.append(f'<rect class="band" x="{x(a):.1f}" y="4" width="{max(x(b) - x(a), 2):.1f}" height="{len(lanes) * LH + 4}"/>')
+    for t in lanes:
+        k = (t["pid"], t["tid"])
+        y = 10 + row[k] * LH
+        who = label(t["pid"], t["tid"]) + (f" {t['name']}" if t["name"] else "")
+        svg.append(f'<text class="ln" x="0" y="{y + 15}">{esc(who)}</text>')
+        svg.append(f'<line class="w" x1="{X0}" y1="{y + 10}" x2="{X0 + PW}" y2="{y + 10}"/>')
+        # Waits for a CPU shorter than a pixel are left out, and pieces less
+        # than 2 px apart are merged, so a busy thread is one bar.
+        merged = []
+        for kind, a, b in sorted(seg[k], key=lambda s: (s[1], s[0])):
+            if kind == "ready" and x(b) - x(a) < 1:
+                continue
+            if merged and merged[-1][0] == kind and x(a) - x(merged[-1][2]) < 2:
+                merged[-1][2] = max(merged[-1][2], b)
+            else:
+                merged.append([kind, a, b])
+        for kind, a, b in merged:
+            svg.append(f'<rect class="{kind}" x="{x(a):.1f}" y="{y + 2}" width="{max(x(b) - x(a), 1.5):.1f}" height="16" rx="2"/>')
+        last = max((b for kind, a, b in merged if kind == "run"), default=None)
+        if t.get("state"):
+            state = t["state"] + ("" if t["state"] in ("RUNNING", "READY") or last is None
+                                  else f" since {(last - t0) / hz:.2f} s")
+            svg.append(f'<text class="st" x="{X0 + PW + 10}" y="{y + 15}">{esc(state)}</text>')
+        if t["state"] == "REPLY" and k in sent:
+            r = (rec or {}).get(k)
+            sx = x(sent[k])
+            if r and (r[0], r[1]) in row:
+                ry = 10 + row[(r[0], r[1])] * LH + 10
+                svg.append(f'<path class="msg" d="M{sx:.1f},{y + 10} L{sx:.1f},{ry}" marker-end="url(#am)"/>')
+            svg.append(f'<circle class="msg" cx="{sx:.1f}" cy="{y + 10}" r="3.5"/>')
+    for a, b, at in arrows:
+        if a in row and b in row:
+            sx, sy, ry = x(at), 10 + row[a] * LH + 10, 10 + row[b] * LH + 10
+            svg.append(f'<path class="msg" d="M{sx:.1f},{sy} L{sx:.1f},{ry}" marker-end="url(#am)"/>'
+                       f'<circle class="msg" cx="{sx:.1f}" cy="{sy}" r="3.5"/>')
+    return (f'<svg viewBox="0 0 {X0 + PW + 190} {height}" width="{X0 + PW + 190}" height="{height}" '
+            f'xmlns="http://www.w3.org/2000/svg"><defs><marker id="am" viewBox="0 0 10 10" refX="9" refY="5" '
+            f'markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#59636e"/></marker></defs>'
+            + "".join(svg) + "</svg>")
+
+
+def page(out, pid, name, seconds, shown, rows, nexts, key, label, fr, loop, inv, notes, lanes=(), cut=None, rec=None):
+    """report.html in <out>: the same report as a page, with the cause on
+    top, the waits drawn as a graph (an arrow from each thread to the one it
+    waits for, the cycle in red, and for an inversion the thread holding the
+    CPU), and below it the program's threads over time (timeline())."""
+    import html
+    esc = html.escape
+    nodes = [t for t, _ in loop] if loop else []
+    nodes += [t for t in shown if all(key(t) != key(n) for n in nodes)]
+    for _, _, held in inv:
+        nodes += [h for h, _ in held if all(key(h) != key(n) for n in nodes)]
+    if not nodes:
+        return
+    import math
+    W, H = 390, 86   # a thread's box
+    pos = {}
+    if loop:
+        # The cycle on an ellipse, clockwise from the top.
+        n = len(loop)
+        rx = (W + 170) / (2 * math.sin(math.pi / n)) if n > 1 else 0
+        ry = (H + 120) / (1 + math.cos(math.pi / n)) if n > 2 else 0
+        for i, (t, _) in enumerate(loop):
+            a = -math.pi / 2 + 2 * math.pi * i / n if n > 2 else math.pi * (1 - i)
+            pos[key(t)] = (rx * math.cos(a), ry * math.sin(a))
+        rest = [t for t in nodes if key(t) not in pos]
+        y = max(v[1] for v in pos.values()) + H + 80
+        x0 = min(v[0] for v in pos.values())
+        for i, t in enumerate(rest):
+            pos[key(t)] = (x0 + i * (W + 60), y)
+        mx, my = min(v[0] for v in pos.values()), min(v[1] for v in pos.values())
+        pos = {k: (x - mx + W / 2 + 20, y - my + H / 2 + 20) for k, (x, y) in pos.items()}
+    else:
+        # Columns by how far the waits go from the program's threads.
+        depth = {}
+        for t in shown:
+            depth.setdefault(key(t), 0)
+            for x, _ in nexts(t):
+                depth.setdefault(key(x), depth[key(t)] + 1)
+        cols = {}
+        for t in nodes:
+            cols.setdefault(depth.get(key(t), 0), []).append(t)
+        for c, ts in cols.items():
+            for i, t in enumerate(ts):
+                pos[key(t)] = (W // 2 + 20 + c * (W + 150), H // 2 + 20 + i * (H + 60))
+    width = int(max(x for x, _ in pos.values()) + W // 2 + 20)
+    height = int(max(y for _, y in pos.values()) + H // 2 + 20)
+
+    def edge_end(a, b):
+        """Where the line from the centre of a to the centre of b leaves b's box."""
+        (x1, y1), (x2, y2) = a, b
+        dx, dy = x1 - x2, y1 - y2
+        if dx == 0 and dy == 0:
+            return b
+        s = min((W / 2 + 6) / abs(dx) if dx else 1e9, (H / 2 + 6) / abs(dy) if dy else 1e9)
+        return x2 + dx * s, y2 + dy * s
+
+    inverted = {(key(w), key(t)) for w, t, _ in inv}
+    in_loop = set()
+    if loop:
+        for i, (t, _) in enumerate(loop):
+            in_loop.add((key(t), key(loop[(i + 1) % len(loop)][0])))
+    verb = {"MUTEX": "mutex", "REPLY": "reply", "SEND": "receive", "JOIN": "exit"}
+    svg = []
+    edges = [(t, x, known, verb.get(t["state"], "")) for t in shown for x, known in nexts(t)]
+    edges += [(h, w_t, True, f"holds CPU {i}") for _, w_t, held in inv for h, i in held]
+    pairs = {(key(a), key(b)) for a, b, _, _ in edges}
+    for a, b, known, what in edges:
+        if key(a) not in pos or key(b) not in pos:
+            continue
+        pa, pb = pos[key(a)], pos[key(b)]
+        p1, p2 = edge_end(pb, pa), edge_end(pa, pb)
+        red = (key(a), key(b)) in in_loop
+        amber = (key(a), key(b)) in inverted
+        cls = ("e" + (" loop" if red else "") + (" inv" if amber else "") + ("" if known else " maybe")
+               + (" cpu" if what.startswith("holds") else ""))
+        # Two threads that wait for each other: bend the two arrows apart.
+        bend = 40 if (key(b), key(a)) in pairs else 0
+        mx, my = (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2
+        dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+        ln = max((dx * dx + dy * dy) ** 0.5, 1)
+        qx, qy = mx - dy / ln * bend, my + dx / ln * bend
+        svg.append(f'<path class="{cls}" d="M{p1[0]:.0f},{p1[1]:.0f} Q{qx:.0f},{qy:.0f} {p2[0]:.0f},{p2[1]:.0f}" '
+                   f'marker-end="url(#{"ar" if red else "aa" if amber else "ag"})"/>')
+        if what:
+            lx, ly = (mx + qx) / 2, (my + qy) / 2
+            svg.append(f'<text class="el{" loop" if red else " inv" if amber else ""}" x="{lx:.0f}" y="{ly + 4:.0f}">'
+                       f'{esc(what)}</text>')
+    for t in nodes:
+        x, y = pos[key(t)]
+        f = (fr.get(key(t)) or [None])[0]
+        code = ""
+        if f:
+            try:
+                code = open(f[3], errors="replace").read().split("\n")[int(f[2]) - 1].strip()
+            except (OSError, IndexError, ValueError):
+                code = ""
+        who = label(t["pid"], t["tid"]) + (f" {t['name']}" if t["name"] else "")
+        lines = [((f"{name} " if t["pid"] == pid else "") + who, "n"),
+                 (f"{t.get('prio') or ''}  {t['state']}  {t['kcall']}".strip(), "s"),
+                 (f"{f[0]}() {f[1]}:{f[2]}" if f else "", "f"),
+                 (code[:48] + ("…" if len(code) > 48 else ""), "c")]
+        red = loop and any(key(t) == key(u) for u, _ in loop)
+        svg.append(f'<rect class="t{" loop" if red else ""}" x="{x - W / 2:.0f}" y="{y - H / 2:.0f}" width="{W}" height="{H}" rx="6"/>')
+        for i, (txt, c) in enumerate(lines):
+            if txt:
+                svg.append(f'<text class="{c}" x="{x - W / 2 + 12:.0f}" y="{y - H / 2 + 20 + i * 18:.0f}">{esc(txt)}</text>')
+    table = "".join("<tr>" + "".join(f"<td>{esc(str(c))}</td>" for c in r) + "</tr>" for r in rows)
+    procs = {t["pid"] for t, _ in loop} if loop else set()
+    text = " ".join(notes)
+    cause = (f"Deadlock: the waits of {len(loop)} threads in {len(procs)} process{'es' if len(procs) > 1 else ''} form a cycle." if loop
+             else "Priority inversion: a thread waits for a lower-priority one that cannot get a CPU." if inv
+             else "A message without a reply: the thread that received it went on." if "has not replied" in text
+             else "A message no thread receives." if "none receives" in text
+             else "A wait that only another process could end." if "only another process could wake" in text
+             else "")
+    try:
+        tl = timeline(out, lanes, cut, rec, label) if lanes else ""
+    except Exception:   # the page is an extra: never let it stop the text report
+        tl = ""
+    doc = f"""<!doctype html><html><head><meta charset="utf-8">
+<title>{esc(name)}: where its threads wait</title>
+<style>
+{CSS}</style></head><body>
+<h1>{esc(name)} was still running after {esc(str(seconds))} s</h1>
+{f'<p class="cause">{esc(cause)}</p>' if cause else ""}
+<p class="sub">qnx-hvf ctest --hang: each arrow goes from a thread to the thread it waits for{"; the red arrows form a cycle" if loop else ""}{"; the amber arrow is a priority inversion, and the dotted one points from the thread holding the CPU" if inv else ""}.</p>
+<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#59636e"/></marker>
+<marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#9a6700"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#cf222e"/></marker></defs>
+{chr(10).join(svg)}
+</svg>
+{f'''<h2>Its threads from the kernel trace, up to the stop</h2>
+{tl}
+<p class="key"><i style="background:var(--blue);margin-left:0"></i>running<i style="background:var(--amber)"></i>ready to run, waiting for a CPU<i style="background:var(--line);height:2px"></i>blocked<i style="background:none;border:1.5px solid var(--fg);border-radius:50%;width:7px;height:7px"></i>its last MsgSend, with an arrow to the thread that received it; on the right, the state pidin showed at the stop</p>''' if tl else ""}
+<table>{table}</table>
+<ul>{"".join(f"<li>{esc(n.removeprefix('qnx-hvf: '))}</li>" for n in notes)}</ul>
+</body></html>
+"""
+    with open(os.path.join(out, "report.html"), "w") as f:
+        f.write(doc)
+
+
+def cycle(starts, nexts, key, rec, note=print):
+    """Print the first cycle of waits from a thread of the program, and
+    return its threads, each with whether the wait into it is known."""
+    for start in starts:
+        path, sure, stack = [start], [True], [iter(nexts(start))]
+        while stack:
+            nxt = next(stack[-1], None)
+            if nxt is None:
+                stack.pop()
+                path.pop()
+                sure.pop()
+                continue
+            t, known = nxt
+            if key(t) == key(start):
+                hops = [f"{x['pid']}/{x['tid']}" + ("" if s else "?") for x, s in zip(path, sure)]
+                hops.append(f"{start['pid']}/{start['tid']}" + ("" if known else "?"))
+                if all(sure) and known:
+                    note("qnx-hvf: the waits form a cycle: " + " -> ".join(hops))
+                else:
+                    note("qnx-hvf: the waits may form a cycle: " + " -> ".join(hops))
+                    note("qnx-hvf: ? marks a thread picked from the process that has the message; "
+                          + ("the kernel trace does not show which thread received it"
+                             if rec is not None else "there was no kernel trace to show which thread received it"))
+                return list(zip(path, sure[1:] + [known]))
+            if any(key(t) == key(x) for x in path) or len(path) > 10:
+                continue
+            path.append(t)
+            sure.append(known)
+            stack.append(iter(nexts(t)))
+
+
+def inversion(threads, running, nexts, key, cpus, receiver, note=print):
+    """A thread waits for one of lower priority that is ready to run, while
+    threads of higher priority than that one hold every CPU it may use: each
+    runs there, or is ready to run there only (pidin may catch it while an
+    interrupt thread has the CPU for a moment). The program's own threads
+    come first: on a board, pidin, run over ssh, can also catch the network
+    stack's thread on that CPU."""
+    def hog(i, pt):
+        def on(r):
+            return r.get("cpu") == i and (prio_of(r) or 0) > pt
+        return (next((r for r in threads if r["state"] == "RUNNING" and on(r)), None)
+                or next((r for r in running if on(r)), None)
+                or next((r for r in threads if r["state"] == "READY" and (prio_of(r) or 0) > pt
+                         and cpus(r) == [i]), None))
+    done, found = set(), []
+    for w in threads:
+        for t, known in nexts(w):
+            pw, pt = prio_of(w), prio_of(t)
+            c = cpus(t)
+            if not known or t["state"] != "READY" or key(t) in done or None in (pw, pt) or pt >= pw or not c:
+                continue
+            hogs = [hog(i, pt) for i in c]
+            if not all(hogs):
+                continue
+            done.add(key(t))
+            held = ", ".join(f"{r['pid']}/{r['tid']} ({r['prio']}) holds CPU {i}" for r, i in zip(hogs, c))
+            found.append((w, t, list(zip(hogs, c))))
+            note(f"qnx-hvf: priority inversion: {w['pid']}/{w['tid']} ({w['prio']}) waits for "
+                 f"{t['pid']}/{t['tid']} ({t['prio']}), which is ready to run, but {held}, "
+                 + ("its only CPU" if len(c) == 1 else "all the CPUs it may use"))
+            if receiver(w) is t:
+                note(f"qnx-hvf: {t['pid']}/{t['tid']} received the message and kept its own priority, "
+                     "as on a channel with _NTO_CHF_FIXED_PRIORITY")
+    return found
+
+
+POLICY = {"1": "f", "2": "r", "3": "o", "4": "s"}   # SCHED_FIFO, RR, OTHER, SPORADIC
+
+
+def inversions(out, pid, ms):
+    """For a program that ran to its end: each message one of its threads sent
+    and waited on while the thread that received it was ready to run at a
+    lower priority than the sender's, as a thread with a priority between the
+    two ran. That is the time a channel without priority inheritance, or a
+    server that drops its priority, costs the sender. Reads trace.txt, which
+    needs a wide-mode trace (tracelogger -w: thread events with priorities).
+    Prints one line for each such wait of at least <ms> milliseconds and
+    returns how many there were."""
+    try:
+        with open(os.path.join(out, "trace.kev"), "rb") as f:
+            hz = int(re.search(rb"TRACE_CYCLES_PER_SEC::(\d+)", f.read(8192)).group(1))
+        lines = open(os.path.join(out, "trace.txt"), errors="replace").read().splitlines()
+    except (OSError, AttributeError):
+        print("qnx-hvf: no kernel trace to check for priority inversions")
+        return 0
+    ev = re.compile(r"t:0x([0-9a-f]+) CPU:(\d+) (\w+)\s*:(\w+)\s+(.*)")
+    events = []
+    for line in lines:
+        m = ev.match(line)
+        if m:
+            a = dict(re.findall(r"(\w+):(0x[0-9a-f]+|\d+)", m.group(5)))
+            events.append((int(m.group(1), 16), m.group(2), m.group(3), m.group(4), a))
+    pri = lambda a: (int(a["priority"]), POLICY.get(a.get("policy"), "")) if "priority" in a else None
+    # First pass: each message a thread of the program sent, the thread that
+    # received it (the one running where its REC_MESSAGE appears) and when
+    # the sender got its reply.
+    running, prio, waits, pending, open_, cpus = {}, {}, [], {}, {}, {}
+    for t, cpu, cls, what, a in events:
+        if cls == "THREAD" and "tid" in a:
+            k = (int(a["pid"]), int(a["tid"]))
+            if pri(a):
+                prio[k] = pri(a)
+            if what == "THRUNNING":
+                running[cpu] = k
+                cpus.setdefault(k, []).append((t, cpu))
+        elif cls == "COMM" and "pid" in a:
+            k = running.get(cpu)
+            if what == "SND_MESSAGE" and k and k[0] == pid:
+                w = {"from": k, "p": prio.get(k), "t0": t, "t1": None, "to": None}
+                waits.append(w)
+                pending[(int(a["pid"]), a.get("rcvid"))] = w
+                open_[k] = w
+            elif what == "REC_MESSAGE":
+                w = pending.pop((int(a["pid"]), a.get("rcvid")), None)
+                if w and k and k[0] == int(a["pid"]):
+                    w["to"] = k
+            elif what in ("REPLY_MESSAGE", "MSG_ERROR") and "tid" in a:
+                w = open_.pop((int(a["pid"]), int(a["tid"])), None)
+                if w:
+                    w["t1"] = t
+    waits = [w for w in waits if w["to"] and w["p"]]
+    if not waits:
+        return 0
+    for w in waits:
+        ran = cpus.get(w["to"], [])
+        w["cpus"] = ({c for t, c in ran if w["t0"] <= t and (w["t1"] is None or t <= w["t1"])}
+                     or {c for t, c in ran})
+    # Second pass: while each wait is open, the time its receiver was ready
+    # at a priority below the sender's as a thread between the two ran on a
+    # CPU the receiver runs on (the CPUs the trace shows it on while the
+    # sender waits: its runmask is not in the trace).
+    running, ready, prio, active, last = {}, {}, {}, [], None
+    pending = sorted(waits, key=lambda w: w["t0"])
+    i = 0
+    for t, cpu, cls, what, a in events:
+        if last is not None and active:
+            for w in active:
+                s = w["to"]
+                if s in ready:
+                    ps, ph = ready[s][0], w["p"][0]
+                    mids = [(k, c) for c, k in running.items() if c in w["cpus"] and k not in (s, w["from"])
+                            and k in prio and ps < prio[k][0] < ph]
+                    if ps < ph and mids:
+                        w["inv"] = w.get("inv", 0) + t - last
+                        w.setdefault("ps", ready[s])
+                        for k, c in mids:
+                            m = w.setdefault("mids", {}).setdefault(k, [prio[k], c, 0])
+                            m[2] += t - last
+        last = t
+        while i < len(pending) and pending[i]["t0"] <= t:
+            active.append(pending[i])
+            i += 1
+        active = [w for w in active if w["t1"] is None or w["t1"] > t]
+        if cls == "THREAD" and "tid" in a:
+            k = (int(a["pid"]), int(a["tid"]))
+            if pri(a):
+                prio[k] = pri(a)
+            if what == "THRUNNING":
+                running[cpu] = k
+                ready.pop(k, None)
+                for c, r in list(running.items()):
+                    if r == k and c != cpu:
+                        del running[c]
+            elif what == "THREADY":
+                ready[k] = prio.get(k, (0, ""))
+                for c, r in list(running.items()):
+                    if r == k:
+                        del running[c]
+            elif k in ready or k in running.values():
+                ready.pop(k, None)   # it blocked
+                for c, r in list(running.items()):
+                    if r == k:
+                        del running[c]
+    found = [w for w in waits if w.get("inv", 0) * 1000 >= ms * hz]
+    lab = lambda k, p: f"{k[0]}/{k[1]} ({p[0]}{p[1]})"
+    for w in found[:5]:
+        took = f"{(w['t1'] - w['t0']) * 1000 / hz:.0f} ms" if w["t1"] else "until the trace ends"
+        # The threads that ran for at least a tenth of it, longest first.
+        top = sorted(w["mids"].items(), key=lambda m: -m[1][2])
+        mids = ", ".join(f"{lab(k, p)} on CPU {int(c)}" for k, (p, c, d) in top
+                         if d * 10 >= w["inv"] or k == top[0][0])
+        print(f"qnx-hvf: {lab(w['from'], w['p'])} waited {took} for {lab(w['to'], w['ps'])}, which was ready to run "
+              f"for {w['inv'] * 1000 / hz:.0f} ms of it while {mids} ran")
+        print(f"qnx-hvf: {w['to'][0]}/{w['to'][1]} kept its own priority for the message, "
+              "as on a channel with _NTO_CHF_FIXED_PRIORITY")
+    if len(found) > 5:
+        print(f"qnx-hvf: and {len(found) - 5} more such waits")
+    if found:
+        try:
+            inversion_page(out, pid, ms, found, prio, lab, hz)
+        except Exception:   # the page is an extra: never let it change the check
+            pass
+    return len(found)
+
+
+def inversion_page(out, pid, ms, found, prio, lab, hz):
+    """report.html in <out> for a program that ran to its end but was held up
+    by a priority inversion: the longest such wait in one line, and the
+    program's threads over its run (timeline()), with the wait shaded and
+    the threads that ran in its place."""
+    import html
+    esc = html.escape
+    name = os.path.basename(out).removesuffix(".inversions")
+    w = max(found, key=lambda w: w["inv"])
+    top = [(k, m) for k, m in sorted(w["mids"].items(), key=lambda m: -m[1][2])
+           if m[2] * 10 >= w["inv"] or k == max(w["mids"], key=lambda k: w["mids"][k][2])]
+    mids = ", ".join(f"{lab(k, p)} on CPU {int(c)}" for k, (p, c, d) in top)
+    # The program's threads and the ones named above, each at the priority
+    # it had in the wait.
+    at = {k: p for k, (p, c, d) in top}
+    at.update({w["from"]: w["p"], w["to"]: w["ps"]})
+    keys = sorted({k for k in prio if k[0] == pid} | set(at))
+    lanes = [{"pid": k[0], "tid": k[1], "name": f"({at.get(k, prio.get(k, ('', '')))[0]}{at.get(k, prio.get(k, ('', '')))[1]})",
+              "state": ""} for k in keys]
+    took = (w["t1"] - w["t0"]) * 1000 / hz if w["t1"] else None
+    cause = (f"Priority inversion: {lab(w['from'], w['p'])} waited {f'{took:.0f} ms' if took else 'until the trace ended'} "
+             f"for {lab(w['to'], w['ps'])}, which was ready to run for {w['inv'] * 1000 / hz:.0f} ms of it while {mids} ran.")
+    tl = timeline(out, lanes, None, None, lambda p, t: f"{p}/{t}",
+                  band=(w["t0"], w["t1"] or w["t0"]),
+                  arrows=[(w["from"], w["to"], w["t0"])], end_label="trace saved")
+    more = f" ({len(found) - 1} more such wait{'s' if len(found) > 2 else ''} in the output)" if len(found) > 1 else ""
+    doc = f"""<!doctype html><html><head><meta charset="utf-8">
+<title>{esc(name)}: a priority inversion</title>
+<style>
+{CSS}</style></head><body>
+<h1>{esc(name)} ran to its end, but a priority inversion held it {ms:g} ms or more</h1>
+<p class="cause">{esc(cause)}</p>
+<p class="sub">qnx-hvf ctest --inversions {ms:g}: {esc(f"{w['to'][0]}/{w['to'][1]}")} kept its own priority for the message, as on a channel with _NTO_CHF_FIXED_PRIORITY{esc(more)}.</p>
+{f'''<h2>Its threads from the kernel trace</h2>
+{tl}
+<p class="key"><i style="background:var(--blue);margin-left:0"></i>running<i style="background:var(--amber)"></i>ready to run, waiting for a CPU<i style="background:var(--line);height:2px"></i>blocked<i style="background:none;border:1.5px solid var(--fg);border-radius:50%;width:7px;height:7px"></i>the MsgSend, with an arrow to the thread that received it; shaded, the wait for its reply</p>''' if tl else ""}
+</body></html>
+"""
+    with open(os.path.join(out, "report.html"), "w") as f:
+        f.write(doc)
+
+
+def main(argv):
+    if len(argv) >= 3 and argv[0] == "trace" and argv[1] in ("start", "stop"):
+        (trace_start if argv[1] == "start" else trace_stop)(argv[2], argv[3:])
+    elif len(argv) >= 4 and argv[0] == "collect":
+        collect(argv[1], argv[2], argv[3], argv[4:])
+    elif len(argv) == 3 and argv[0] == "report":
+        report(argv[1], argv[2])
+    elif len(argv) >= 3 and argv[0] == "save":
+        save(argv[1], argv[2], argv[3:])
+    elif len(argv) == 4 and argv[0] == "inversions":
+        sys.exit(1 if inversions(argv[1], int(argv[2]), float(argv[3])) else 0)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

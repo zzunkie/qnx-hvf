@@ -1,0 +1,242 @@
+From fd6743418b74f083e34439d4d13e90499c6202b7 Mon Sep 17 00:00:00 2001
+From: zzunkie <zzunkie@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 15:21:43 +0900
+Subject: [PATCH 4/6] target/arm/hvf: emulate MMIO loads and stores that abort
+ without ISV
+
+Loads and stores with writeback and register pairs give a data abort
+with ISV=0, and hvf asserts on it. QNX 8.0's startup code programs the
+GIC with post-indexed STR and with LDP/STP.
+
+Decode LDR/STR (immediate) with pre- or post-index writeback and the
+LDP/STP/LDPSW/LDNP/STNP family of general-purpose registers
+(hvf-noisv.h, free of QEMU headers so it can be unit-tested), place the
+access from the faulting address and the base register, and emulate it.
+Anything else still takes the assert, after printing the instruction.
+---
+ target/arm/hvf/hvf-noisv.h | 123 +++++++++++++++++++++++++++++++++++++
+ target/arm/hvf/hvf.c       |  64 +++++++++++++++++++
+ 2 files changed, 187 insertions(+)
+ create mode 100644 target/arm/hvf/hvf-noisv.h
+
+diff --git a/target/arm/hvf/hvf-noisv.h b/target/arm/hvf/hvf-noisv.h
+new file mode 100644
+index 0000000..df01cb5
+--- /dev/null
++++ b/target/arm/hvf/hvf-noisv.h
+@@ -0,0 +1,123 @@
++/*
++ * Decode the AArch64 loads and stores that HVF reports without an
++ * instruction syndrome (data abort with ISV=0), so that MMIO accesses made
++ * with them can be emulated.
++ *
++ * The architecture gives no syndrome for loads and stores with writeback
++ * and for register pairs. Guests do use them on device memory: QNX's
++ * startup code, for one, programs the GIC with post-indexed STR and with
++ * LDP/STP.
++ *
++ * Handled: LDR/STR/LDRS* (immediate) with pre- or post-index writeback, and
++ * LDP/STP/LDPSW/LDNP/STNP of general-purpose registers in all four
++ * addressing forms. Not handled (the caller falls back to its usual path):
++ * SIMD&FP registers, SP as the base register, and unallocated encodings.
++ *
++ * Kept free of QEMU headers so that it can be unit-tested on its own.
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#ifndef HVF_NOISV_H
++#define HVF_NOISV_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++typedef struct HvfNoIsvAccess {
++    bool load;
++    bool pair;           /* LDP/STP family: two registers, rt then rt2 */
++    unsigned esize;      /* bytes moved per register: 1, 2, 4 or 8 */
++    unsigned sext;       /* loads: 0 zero-extends, 32 or 64 sign-extends
++                            the loaded value to that many bits */
++    unsigned rt, rt2, rn;
++    bool writeback;      /* Xn is updated by imm after the access */
++    bool post_index;     /* the access is at Xn; otherwise at Xn + imm */
++    int64_t imm;         /* byte offset */
++} HvfNoIsvAccess;
++
++static inline int64_t hvf_noisv_sext(uint64_t v, unsigned bits)
++{
++    return (int64_t)(v << (64 - bits)) >> (64 - bits);
++}
++
++/* Returns true and fills *a if insn is one of the forms handled above. */
++static inline bool hvf_noisv_decode(uint32_t insn, HvfNoIsvAccess *a)
++{
++    unsigned rn = (insn >> 5) & 31;
++
++    if (rn == 31) {
++        return false;
++    }
++
++    if ((insn & 0x3f200400) == 0x38000400) {
++        /* LDR/STR (immediate), post-index (bits 11:10 = 01) or pre-index (11) */
++        unsigned size = insn >> 30, opc = (insn >> 22) & 3;
++
++        if ((size == 3 && opc >= 2) || (size == 2 && opc == 3)) {
++            return false;       /* unallocated, or PRFM-like */
++        }
++        *a = (HvfNoIsvAccess) {
++            .load = opc != 0,
++            .esize = 1u << size,
++            .sext = opc == 2 ? 64 : opc == 3 ? 32 : 0,
++            .rt = insn & 31,
++            .rn = rn,
++            .writeback = true,
++            .post_index = !(insn & (1u << 11)),
++            .imm = hvf_noisv_sext((insn >> 12) & 0x1ff, 9),
++        };
++        return true;
++    }
++
++    if ((insn & 0x3c000000) == 0x28000000) {
++        /*
++         * Load/store pair: bits 25:23 = 000 no-allocate offset, 001
++         * post-index, 010 signed offset, 011 pre-index.
++         */
++        unsigned opc = insn >> 30, idx = (insn >> 23) & 7;
++        bool load = insn & (1u << 22);
++        unsigned esize = opc == 2 ? 8 : 4;
++
++        if (opc == 3 || idx > 3 || (opc == 1 && (!load || idx == 0))) {
++            return false;       /* unallocated, or STGP */
++        }
++        *a = (HvfNoIsvAccess) {
++            .load = load,
++            .pair = true,
++            .esize = esize,
++            .sext = opc == 1 ? 64 : 0,
++            .rt = insn & 31,
++            .rt2 = (insn >> 10) & 31,
++            .rn = rn,
++            .writeback = idx == 1 || idx == 3,
++            .post_index = idx == 1,
++            .imm = hvf_noisv_sext((insn >> 15) & 0x7f, 7) * (int64_t)esize,
++        };
++        return true;
++    }
++
++    return false;
++}
++
++/*
++ * Where the first register's access lands, given the base register value,
++ * the faulting virtual address far and its guest physical address ipa. For
++ * a pair the abort may be for either register. Returns false when far does
++ * not belong to this access.
++ */
++static inline bool hvf_noisv_first_ipa(const HvfNoIsvAccess *a, uint64_t base,
++                                       uint64_t far, uint64_t ipa,
++                                       uint64_t *ipa0)
++{
++    uint64_t va0 = a->post_index ? base : base + (uint64_t)a->imm;
++    uint64_t off = far - va0;
++
++    if (off != 0 && !(a->pair && off == a->esize)) {
++        return false;
++    }
++    *ipa0 = ipa - off;
++    return true;
++}
++
++#endif
+diff --git a/target/arm/hvf/hvf.c b/target/arm/hvf/hvf.c
+index d77a83f..90a035b 100644
+--- a/target/arm/hvf/hvf.c
++++ b/target/arm/hvf/hvf.c
+@@ -18,6 +18,7 @@
+ #include "system/hvf_int.h"
+ #include "system/hw_accel.h"
+ #include "hvf_arm.h"
++#include "hvf-noisv.h"
+ #include "cpregs.h"
+ #include "cpu-sysregs.h"
+ 
+@@ -2357,6 +2358,55 @@ static void hvf_sync_vtimer(CPUState *cpu)
+     }
+ }
+ 
++/*
++ * Emulate an MMIO access whose data abort came without an instruction
++ * syndrome (ISV=0); see hvf-noisv.h for the forms handled. far is the
++ * faulting virtual address and ipa its guest physical address. Returns true
++ * if the instruction was emulated.
++ */
++static bool hvf_emulate_mmio_noisv(CPUState *cpu, AddressSpace *as,
++                                   uint64_t far, uint64_t ipa)
++{
++    HvfNoIsvAccess a;
++    uint64_t pc = 0, base, ipa0, val;
++    uint32_t insn = 0;
++
++    hv_vcpu_get_reg(cpu->accel->fd, HV_REG_PC, &pc);
++    if (cpu_memory_rw_debug(cpu, pc, &insn, 4, false) != 0) {
++        return false;
++    }
++    if (!hvf_noisv_decode(le32_to_cpu(insn), &a)) {
++        return false;
++    }
++    base = hvf_get_reg(cpu, a.rn);
++    if (!hvf_noisv_first_ipa(&a, base, far, ipa, &ipa0)) {
++        return false;
++    }
++    for (unsigned i = 0; i < (a.pair ? 2 : 1); i++) {
++        unsigned r = i ? a.rt2 : a.rt;
++        uint64_t addr = ipa0 + (uint64_t)i * a.esize;
++
++        val = 0;
++        if (a.load) {
++            address_space_read(as, addr, MEMTXATTRS_UNSPECIFIED, &val, a.esize);
++            if (a.sext) {
++                val = hvf_noisv_sext(val, a.esize * 8);
++                if (a.sext == 32) {
++                    val = (uint32_t)val;
++                }
++            }
++            hvf_set_reg(cpu, r, val);
++        } else {
++            val = hvf_get_reg(cpu, r);
++            address_space_write(as, addr, MEMTXATTRS_UNSPECIFIED, &val, a.esize);
++        }
++    }
++    if (a.writeback) {
++        hvf_set_reg(cpu, a.rn, base + a.imm);
++    }
++    return true;
++}
++
+ static int hvf_handle_exception(CPUState *cpu, hv_vcpu_exit_exception_t *excp)
+ {
+     CPUARMState *env = cpu_env(cpu);
+@@ -2467,6 +2517,20 @@ static int hvf_handle_exception(CPUState *cpu, hv_vcpu_exit_exception_t *excp)
+          * TODO: ISV will be 0 for SIMD or SVE accesses.
+          * Inject the exception into the guest.
+          */
++        if (!isv && hvf_emulate_mmio_noisv(cpu, as, excp->virtual_address, ipa)) {
++            advance_pc = true;
++            break;
++        }
++        if (!isv) {
++            uint32_t insn = 0;
++            uint64_t vpc = 0;
++            hv_vcpu_get_reg(cpu->accel->fd, HV_REG_PC, &vpc);
++            env->pc = vpc;
++            cpu_memory_rw_debug(cpu, vpc, &insn, 4, false);
++            fprintf(stderr, "hvf: MMIO abort without ISV: pc=0x%" PRIx64
++                    " ipa=0x%" PRIx64 " write=%d insn=0x%08x\n",
++                    (uint64_t)env->pc, (uint64_t)ipa, iswrite, insn);
++        }
+         assert(isv);
+ 
+         /*
+-- 
+2.56.0
+

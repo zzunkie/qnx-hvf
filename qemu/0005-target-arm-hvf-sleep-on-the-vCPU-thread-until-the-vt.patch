@@ -1,0 +1,122 @@
+From 8897a50f354b0d2ffc8a0f660a37217a2dac73a9 Mon Sep 17 00:00:00 2001
+From: zzunkie <zzunkie@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 15:21:43 +0900
+Subject: [PATCH 5/6] target/arm/hvf: sleep on the vCPU thread until the vtimer
+ deadline in WFI
+
+With kernel-irqchip=off, a WFI with the guest's vtimer armed halts the
+vCPU and leaves the wake-up to wfi_timer, a QEMU_CLOCK_VIRTUAL timer
+that runs in the main loop. macOS has no ppoll(), so the main loop
+waits in g_poll() with its timeout rounded up to whole milliseconds,
+and each guest timer interrupt taken from WFI arrives up to 1 ms late.
+
+Sleep on the vCPU thread instead, with pselect() and a nanosecond
+timeout up to the vtimer deadline. SIG_IPI stays blocked on the thread
+except inside pselect(), so a kick that lands just before the sleep
+ends it at once. Once the deadline has passed, re-entering the guest is
+enough: HVF reports HV_EXIT_REASON_VTIMER_ACTIVATED right away.
+
+QNX 8.0 guest, 1 kHz SCHED_FIFO loop on a high-resolution timer, 14 s:
+median lateness 779-795 us before, 352 us after; missed periods
+5819-6247 of 14000 before, 248-829 after, at the same host CPU use.
+---
+ include/system/hvf_int.h |  1 +
+ target/arm/hvf/hvf.c     | 54 ++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 55 insertions(+)
+
+diff --git a/include/system/hvf_int.h b/include/system/hvf_int.h
+index a01691c..59fb7c3 100644
+--- a/include/system/hvf_int.h
++++ b/include/system/hvf_int.h
+@@ -50,6 +50,7 @@ struct AccelCPUState {
+     bool vtimer_masked;
+     bool guest_debug_enabled;
+     struct QEMUTimer *wfi_timer;
++    sigset_t unblock_ipi_mask;
+ #endif
+ };
+ 
+diff --git a/target/arm/hvf/hvf.c b/target/arm/hvf/hvf.c
+index 90a035b..34c5c9c 100644
+--- a/target/arm/hvf/hvf.c
++++ b/target/arm/hvf/hvf.c
+@@ -1518,8 +1518,19 @@ int hvf_arch_init_vcpu(CPUState *cpu)
+     assert_hvf_ok(ret);
+ 
+     if (!hvf_irqchip_in_kernel()) {
++        sigset_t ipi;
++
+         cpu->accel->wfi_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                              hvf_wfi_timer_cb, cpu);
++        /*
++         * Keep SIG_IPI blocked on this thread except inside the timed WFI
++         * sleep (hvf_wfi_sleep), so a kick that arrives just before the
++         * sleep stays pending and ends it at once instead of being lost.
++         */
++        sigemptyset(&ipi);
++        sigaddset(&ipi, SIG_IPI);
++        pthread_sigmask(SIG_BLOCK, &ipi, &cpu->accel->unblock_ipi_mask);
++        sigdelset(&cpu->accel->unblock_ipi_mask, SIG_IPI);
+     }
+ 
+     aarch64_add_sme_properties(OBJECT(cpu));
+@@ -2294,6 +2305,39 @@ static int hvf_arm_wfi_timer(CPUState *cpu, uint64_t ctl, uint64_t cval)
+     return 0;
+ }
+ 
++/*
++ * Sleep on the vCPU thread until the guest's vtimer deadline, or until
++ * another thread kicks this vCPU (interrupt, stop, queued work).
++ *
++ * Halting instead (EXCP_HLT) leaves the wake-up to wfi_timer, which runs
++ * in the main loop. On hosts without ppoll() (macOS), the main loop sleeps
++ * in g_poll() with its timeout rounded up to whole milliseconds, so each
++ * guest timer interrupt taken from WFI arrives up to 1 ms late. A guest
++ * that runs a 1 kHz periodic task sees that as jitter of a full period.
++ * pselect() takes the deadline in nanoseconds.
++ *
++ * Once the deadline has passed, re-entering the guest is enough: the
++ * hardware vtimer condition is true and HVF exits with
++ * HV_EXIT_REASON_VTIMER_ACTIVATED right away.
++ */
++static void hvf_wfi_sleep(CPUState *cpu, int64_t delta_ns)
++{
++    struct timespec ts = {
++        .tv_sec = delta_ns / NANOSECONDS_PER_SECOND,
++        .tv_nsec = delta_ns % NANOSECONDS_PER_SECOND,
++    };
++
++    /* Kicks from here on send SIG_IPI, which ends pselect(). */
++    qatomic_set_mb(&cpu->thread_kicked, false);
++    if (cpu_has_work(cpu) || cpu->stop || qatomic_read(&cpu->exit_request) ||
++        !cpu_work_list_empty(cpu)) {
++        return;
++    }
++    bql_unlock();
++    pselect(0, NULL, NULL, NULL, &ts, &cpu->accel->unblock_ipi_mask);
++    bql_lock();
++}
++
+ static int hvf_wfi(CPUState *cpu)
+ {
+     if (cpu_has_work(cpu)) {
+@@ -2320,6 +2364,16 @@ static int hvf_wfi(CPUState *cpu)
+                                 &cval);
+         assert_hvf_ok(r);
+ 
++        if ((ctl & TMR_CTL_ENABLE) && !(ctl & TMR_CTL_IMASK)) {
++            uint64_t now = hvf_vtimer_val_raw();
++
++            if (cval > now) {
++                hvf_wfi_sleep(cpu, muldiv64(cval - now, NANOSECONDS_PER_SECOND,
++                                            ARM_CPU(cpu)->gt_cntfrq_hz));
++            }
++            return 0;
++        }
++
+         if (hvf_arm_wfi_timer(cpu, ctl, cval) < 0) {
+             /* vtimer already expired, don't halt */
+             return 0;
+-- 
+2.56.0
+

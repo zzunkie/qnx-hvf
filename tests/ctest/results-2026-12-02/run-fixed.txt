@@ -1,0 +1,274 @@
+$ tests/ctest/run-cmocka.sh <image dir> <work> --fixed
+-- Could NOT find Doxygen (missing: DOXYGEN_EXECUTABLE) 
+-- Configuring done
+-- Generating done
+-- Build files have been written to: <work>/build
+[1/82] Building C object src/CMakeFiles/cmocka-static.dir/cmocka.c.o
+[2/82] Building C object tests/CMakeFiles/test_log.dir/test_log.c.o
+[3/82] Building C object tests/CMakeFiles/test_buffer.dir/test_buffer.c.o
+[4/82] Building C object src/CMakeFiles/cmocka.dir/cmocka.c.o
+[5/82] Building C object tests/CMakeFiles/test_strmatch.dir/test_strmatch.c.o
+[6/82] Building C object tests/CMakeFiles/test_strreplace.dir/test_strreplace.c.o
+[7/82] Linking C static library src/libcmocka-static.a
+[8/82] Linking C static library src/libcmocka.a
+[9/82] Linking C executable tests/test_assert_true_fail
+[10/82] Linking C executable tests/test_buffer
+[11/82] Linking C executable tests/test_expect_check_old_api
+[12/82] Linking C executable tests/test_group_setup_assert
+[13/82] Linking C executable tests/test_has_mock
+[14/82] Linking C executable tests/test_expect_check_old_api_fail
+[15/82] Linking C executable tests/test_expect_check_new_api_fail
+[16/82] Linking C executable tests/test_expect_value
+[17/82] Linking C executable tests/test_group_fixtures
+[18/82] Linking C executable tests/test_expect_check_fail
+[19/82] Linking C executable tests/test_groups
+[20/82] Linking C executable tests/test_float_macros
+[21/82] Linking C executable tests/test_expect_check_new_api
+[22/82] Linking C executable tests/test_expect_u_int_not_in_set
+[23/82] Linking C executable tests/test_expect_in_range
+[24/82] Linking C executable tests/test_group_setup_fail
+[25/82] Linking C executable tests/test_alloc
+[26/82] Linking C executable tests/test_fixtures
+[27/82] Linking C executable tests/test_expect_u_int_in_set
+[28/82] Linking C executable tests/test_expect_check
+[29/82] Linking C executable tests/test_assert_false
+[30/82] Linking C executable tests/test_assert_double_float_fail
+[31/82] Linking C executable tests/test_assert_macros
+[32/82] Linking C executable tests/test_assert_false_fail
+[33/82] Linking C executable tests/test_assert_memory_fail
+[34/82] Linking C executable tests/test_assert_ptr
+[35/82] Linking C executable tests/test_assert_true
+[36/82] Linking C executable tests/test_assert_ptr_fail
+[37/82] Linking C executable tests/test_assert_ptr_msg_fail
+[38/82] Linking C executable tests/test_assert_ptr_msg
+[39/82] Linking C executable tests/test_assert_memory
+[40/82] Linking C executable tests/test_assert_set
+[41/82] Linking C executable tests/test_assert_macros_fail
+[42/82] Linking C executable tests/test_assert_range_fail
+[43/82] Linking C executable tests/test_assert_u_int_fail
+[44/82] Linking C executable tests/test_double_macros
+[45/82] Linking C executable tests/test_assert_double_float
+[46/82] Linking C executable tests/test_assert_funcptr
+[47/82] Linking C executable tests/test_assert_u_int
+[48/82] Linking C executable tests/test_assert_range
+[49/82] Linking C executable tests/test_log
+[50/82] Linking C executable tests/test_strmatch
+[51/82] Linking C executable tests/test_skip
+[52/82] Linking C executable tests/test_strreplace
+[53/82] Linking C executable tests/test_ordering_fail
+[54/82] Linking C executable tests/test_setup_fail
+[55/82] Linking C executable tests/test_stop
+[56/82] Linking C executable tests/test_set_parameter_fail
+[57/82] Linking C executable tests/test_ordering
+[58/82] Linking C executable tests/test_stop_fail
+[59/82] Linking C executable tests/test_returns
+[60/82] Linking C executable tests/test_set_parameter
+[61/82] Linking C executable tests/test_string
+[62/82] Linking C executable tests/test_string_fail
+[63/82] Linking C executable tests/test_wildcard
+[64/82] Linking C executable tests/test_returns_fail
+[65/82] Linking C executable tests/test_set_errno
+[66/82] Linking C executable tests/test_set_errno_fail
+[67/82] Linking C executable tests/test_basics
+[68/82] Linking C executable tests/test_assert_set_fail
+[69/82] Linking C executable tests/test_exception_handler
+[70/82] Linking C executable tests/test_mock_exit
+[71/82] Linking C executable example/calculator_test
+[72/82] Linking C executable example/simple_test
+[73/82] Linking C executable tests/test_tap14
+[74/82] Linking C executable example/assert_macro_test
+[75/82] Linking C executable example/set_parameters_test
+[76/82] Linking C executable example/assert_module_test
+[77/82] Linking C executable example/set_errno_tests
+[78/82] Linking C executable example/expect_check_data_advanced
+[79/82] Linking C executable tests/test_skip_filter
+[80/82] Linking C executable example/output_override_test
+[81/82] Linking C executable example/expect_check_data_example
+[82/82] Linking C executable tests/test_skip_filter_env
+built <work>/build for aarch64le QNX 8.0; run its tests with: qnx-hvf ctest <image dir> <work>/build
+qnx-hvf: the guest runs the tests from <work>/build (shared, no copies)
+Test project <work>/build
+      Start 46: test_stop_fail
+      Start 43: test_log
+      Start 21: test_assert_double_float_fail
+      Start 70: test_assert_macros_fail_subunit
+ 1/90 Test #46: test_stop_fail ....................   Passed    0.05 sec
+      Start  4: test_expect_check_old_api
+ 2/90 Test #70: test_assert_macros_fail_subunit ...   Passed    0.05 sec
+      Start  2: test_buffer
+ 3/90 Test  #4: test_expect_check_old_api .........   Passed    0.03 sec
+      Start  3: test_expect_check
+ 4/90 Test  #2: test_buffer .......................   Passed    0.02 sec
+      Start 71: test_groups_subunit
+ 5/90 Test  #3: test_expect_check .................   Passed    0.02 sec
+      Start 73: test_setup_fail_subunit
+ 6/90 Test #71: test_groups_subunit ...............   Passed    0.03 sec
+      Start 74: test_basics_xml
+ 7/90 Test #21: test_assert_double_float_fail .....   Passed    0.12 sec
+      Start 69: test_basics_subunit
+ 8/90 Test #73: test_setup_fail_subunit ...........   Passed    0.03 sec
+      Start 62: test_skip_filter_env
+ 9/90 Test #74: test_basics_xml ...................   Passed    0.03 sec
+      Start  1: test_alloc
+10/90 Test #69: test_basics_subunit ...............   Passed    0.03 sec
+      Start 67: test_setup_fail_match_failed
+11/90 Test  #1: test_alloc ........................   Passed    0.03 sec
+      Start 47: test_strmatch
+12/90 Test #62: test_skip_filter_env ..............   Passed    0.03 sec
+      Start 64: test_exception_handler
+13/90 Test #67: test_setup_fail_match_failed ......   Passed    0.03 sec
+      Start 63: test_mock_exit
+14/90 Test #47: test_strmatch .....................   Passed    0.03 sec
+      Start 75: test_assert_macros_fail_xml
+15/90 Test #64: test_exception_handler ............   Passed    0.03 sec
+      Start 56: test_set_errno
+16/90 Test #63: test_mock_exit ....................   Passed    0.03 sec
+      Start 53: test_returns_fail
+17/90 Test #75: test_assert_macros_fail_xml .......   Passed    0.03 sec
+      Start 48: test_strreplace
+18/90 Test #56: test_set_errno ....................   Passed    0.03 sec
+      Start 54: test_set_parameter
+19/90 Test #53: test_returns_fail .................   Passed    0.03 sec
+      Start 58: test_string
+20/90 Test #48: test_strreplace ...................   Passed    0.02 sec
+      Start 77: test_skip_xml
+21/90 Test #54: test_set_parameter ................   Passed    0.02 sec
+      Start 55: test_set_parameter_fail
+22/90 Test #58: test_string .......................   Passed    0.03 sec
+      Start 39: test_assert_set
+23/90 Test #77: test_skip_xml .....................   Passed    0.04 sec
+      Start 76: test_groups_xml
+24/90 Test #55: test_set_parameter_fail ...........   Passed    0.03 sec
+      Start 57: test_set_errno_fail
+25/90 Test #39: test_assert_set ...................   Passed    0.03 sec
+      Start 49: test_setup_fail
+26/90 Test #57: test_set_errno_fail ...............   Passed    0.03 sec
+      Start 81: test_tap14
+27/90 Test #76: test_groups_xml ...................   Passed    0.03 sec
+      Start 50: test_ordering
+28/90 Test #49: test_setup_fail ...................   Passed    0.02 sec
+      Start 37: test_assert_range
+29/90 Test #50: test_ordering .....................   Passed    0.02 sec
+      Start 82: calculator_test
+30/90 Test #81: test_tap14 ........................   Passed    0.03 sec
+      Start 78: test_setup_fail_xml
+31/90 Test #37: test_assert_range .................   Passed    0.02 sec
+      Start 80: test_basics_mixed_standard_tap
+32/90 Test #82: calculator_test ...................   Passed    0.02 sec
+      Start 59: test_string_fail
+33/90 Test #78: test_setup_fail_xml ...............   Passed    0.03 sec
+      Start 72: test_skip_subunit
+34/90 Test #80: test_basics_mixed_standard_tap ....   Passed    0.03 sec
+      Start 60: test_wildcard
+35/90 Test #59: test_string_fail ..................   Passed    0.03 sec
+      Start 40: test_assert_set_fail
+36/90 Test #72: test_skip_subunit .................   Passed    0.03 sec
+      Start 36: test_assert_u_int_fail
+37/90 Test #60: test_wildcard .....................   Passed    0.02 sec
+      Start 68: test_setup_fail_match_passed
+38/90 Test #40: test_assert_set_fail ..............   Passed    0.03 sec
+      Start 35: test_assert_u_int
+39/90 Test #36: test_assert_u_int_fail ............   Passed    0.02 sec
+      Start  9: test_expect_u_int_not_in_set
+40/90 Test #68: test_setup_fail_match_passed ......   Passed    0.02 sec
+      Start 83: simple_test
+41/90 Test #35: test_assert_u_int .................   Passed    0.03 sec
+      Start 10: test_expect_value
+42/90 Test  #9: test_expect_u_int_not_in_set ......   Passed    0.03 sec
+      Start  7: test_expect_check_new_api_fail
+43/90 Test #83: simple_test .......................   Passed    0.02 sec
+      Start 79: test_basics_mixed_tap_subunit
+44/90 Test #10: test_expect_value .................   Passed    0.03 sec
+45/90 Test  #7: test_expect_check_new_api_fail ....   Passed    0.03 sec
+      Start 41: test_basics
+      Start  5: test_expect_check_old_api_fail
+46/90 Test #79: test_basics_mixed_tap_subunit .....   Passed    0.03 sec
+      Start 44: test_skip
+47/90 Test #41: test_basics .......................   Passed    0.02 sec
+      Start 15: test_fixtures
+48/90 Test  #5: test_expect_check_old_api_fail ....   Passed    0.02 sec
+      Start 61: test_skip_filter
+49/90 Test #44: test_skip .........................   Passed    0.02 sec
+      Start 38: test_assert_range_fail
+50/90 Test #61: test_skip_filter ..................   Passed    0.03 sec
+      Start 25: test_assert_false_fail
+51/90 Test #15: test_fixtures .....................   Passed    0.03 sec
+52/90 Test #38: test_assert_range_fail ............   Passed    0.03 sec
+      Start 29: test_assert_memory_fail
+      Start 51: test_ordering_fail
+53/90 Test #25: test_assert_false_fail ............   Passed    0.03 sec
+      Start 14: test_group_setup_fail
+54/90 Test #29: test_assert_memory_fail ...........   Passed    0.03 sec
+55/90 Test #51: test_ordering_fail ................   Passed    0.03 sec
+      Start 45: test_stop
+      Start 87: set_errno_tests
+56/90 Test #14: test_group_setup_fail .............   Passed    0.03 sec
+      Start 84: assert_macro_test
+57/90 Test #45: test_stop .........................   Passed    0.03 sec
+58/90 Test #87: set_errno_tests ...................   Passed    0.03 sec
+      Start 11: test_expect_check_fail
+      Start 31: test_assert_ptr_fail
+59/90 Test #84: assert_macro_test .................   Passed    0.03 sec
+      Start 18: test_float_macros
+60/90 Test #11: test_expect_check_fail ............   Passed    0.03 sec
+      Start 52: test_returns
+61/90 Test #31: test_assert_ptr_fail ..............   Passed    0.03 sec
+      Start 85: assert_module_test
+62/90 Test #18: test_float_macros .................   Passed    0.03 sec
+      Start  6: test_expect_check_new_api
+63/90 Test #52: test_returns ......................   Passed    0.03 sec
+64/90 Test #85: assert_module_test ................   Passed    0.03 sec
+      Start 19: test_double_macros
+      Start 20: test_assert_double_float
+65/90 Test #20: test_assert_double_float ..........   Passed    0.03 sec
+      Start 22: test_assert_true
+66/90 Test  #6: test_expect_check_new_api .........   Passed    0.03 sec
+67/90 Test #19: test_double_macros ................   Passed    0.03 sec
+      Start 28: test_assert_memory
+      Start 12: test_expect_in_range
+68/90 Test #12: test_expect_in_range ..............   Passed    0.03 sec
+      Start 34: test_assert_funcptr
+69/90 Test #22: test_assert_true ..................   Passed    0.03 sec
+70/90 Test #28: test_assert_memory ................   Passed    0.03 sec
+      Start 32: test_assert_ptr_msg
+      Start 42: test_has_mock
+71/90 Test #34: test_assert_funcptr ...............   Passed    0.03 sec
+      Start 13: test_group_setup_assert
+72/90 Test #32: test_assert_ptr_msg ...............   Passed    0.03 sec
+73/90 Test #42: test_has_mock .....................   Passed    0.03 sec
+      Start 86: set_parameters_test
+      Start 24: test_assert_false
+74/90 Test #24: test_assert_false .................   Passed    0.03 sec
+      Start 27: test_assert_macros_fail
+75/90 Test #13: test_group_setup_assert ...........   Passed    0.03 sec
+76/90 Test #86: set_parameters_test ...............   Passed    0.03 sec
+      Start 17: test_groups
+      Start 89: expect_check_data_example
+77/90 Test #89: expect_check_data_example .........   Passed    0.03 sec
+      Start 65: test_setup_fail_1_failed
+78/90 Test #17: test_groups .......................   Passed    0.03 sec
+      Start 26: test_assert_macros
+79/90 Test #27: test_assert_macros_fail ...........   Passed    0.03 sec
+      Start 33: test_assert_ptr_msg_fail
+80/90 Test #65: test_setup_fail_1_failed ..........   Passed    0.03 sec
+      Start 66: test_setup_fail_1_passed
+81/90 Test #26: test_assert_macros ................   Passed    0.03 sec
+      Start 88: output_override_test
+82/90 Test #33: test_assert_ptr_msg_fail ..........   Passed    0.03 sec
+      Start 30: test_assert_ptr
+83/90 Test #66: test_setup_fail_1_passed ..........   Passed    0.03 sec
+      Start 23: test_assert_true_fail
+84/90 Test #88: output_override_test ..............   Passed    0.03 sec
+      Start  8: test_expect_u_int_in_set
+85/90 Test #30: test_assert_ptr ...................   Passed    0.03 sec
+      Start 16: test_group_fixtures
+86/90 Test  #8: test_expect_u_int_in_set ..........   Passed    0.03 sec
+      Start 90: expect_check_data_advanced
+87/90 Test #23: test_assert_true_fail .............   Passed    0.03 sec
+88/90 Test #16: test_group_fixtures ...............   Passed    0.03 sec
+89/90 Test #90: expect_check_data_advanced ........   Passed    0.02 sec
+90/90 Test #43: test_log ..........................   Passed   17.96 sec
+
+100% tests passed out of 90
+
+Total Test time (real) =  18.00 sec

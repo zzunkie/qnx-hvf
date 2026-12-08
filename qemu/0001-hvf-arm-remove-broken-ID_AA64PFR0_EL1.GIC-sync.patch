@@ -1,0 +1,28 @@
+From 92cb7e070a86c96dda2df4a2f60df9562e885424 Mon Sep 17 00:00:00 2001
+From: Mohamed Mediouni <mohamed@unpredictable.fr>
+Date: Mon, 2 Nov 2026 09:51:14 +0000
+Subject: [PATCH] hvf: arm: remove broken ID_AA64PFR0_EL1.GIC sync
+
+The GIC is only realised after this executes
+in arm_gicv3_common_realize.
+
+Signed-off-by: Mohamed Mediouni <mohamed@unpredictable.fr>
+Reviewed-by: Peter Maydell <peter.maydell@linaro.org>
+Message-id: 20261027120135.53048-3-mohamed@unpredictable.fr
+Signed-off-by: Peter Maydell <peter.maydell@linaro.org>
+---
+ target/arm/hvf/hvf.c | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/target/arm/hvf/hvf.c b/target/arm/hvf/hvf.c
+index 6085ac2284987..5213842d2d5c9 100644
+--- a/target/arm/hvf/hvf.c
++++ b/target/arm/hvf/hvf.c
+@@ -1480,7 +1480,6 @@ int hvf_arch_init_vcpu(CPUState *cpu)
+     assert_hvf_ok(ret);
+ 
+     pfr = GET_IDREG(&arm_cpu->isar, ID_AA64PFR0);
+-    pfr |= env->gicv3state ? (1 << 24) : 0;
+     ret = hv_vcpu_set_sys_reg(cpu->accel->fd, HV_SYS_REG_ID_AA64PFR0_EL1, pfr);
+     assert_hvf_ok(ret);
+ 

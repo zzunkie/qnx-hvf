@@ -1,0 +1,37 @@
+# tests/hang/run.sh <image dir> <work>, 2026-12-08 (QEMU 11.1.3 with the patches, QNX SDP 8.0; the thread that received each message comes from the kernel trace)
+
+== as written
+qnx-hvf: the guest runs the tests from <work>/build (shared, no copies)
+Test project <work>/build
+    Start 1: test_level
+1/2 Test #1: test_level .......................   Passed    0.15 sec
+    Start 2: test_reload
+2/2 Test #2: test_reload ......................***Failed    7.92 sec
+qnx-hvf: test_reload was still running after 5 s, so it was stopped. Its threads were waiting:
+  790549 tid 1              10r  REPLY  msg_sendv        for 798743/1 (its child) to reply  config_reload() config.c:77 < main() test_reload.c:8
+  790549 tid 2 config       10r  MUTEX  sync_mutex_lock  for a mutex 790549/1 holds         config_thread() config.c:20
+  798743 (its child) tid 1  10r  REPLY  msg_sendv        for 790549/2 to reply              logger() config.c:39 < config_start() config.c:54
+qnx-hvf: the waits form a cycle: 790549/1 -> 798743/1 -> 790549/2 -> 790549/1
+qnx-hvf: report.html, thread table and cores in <work>/build/test_reload.hang
+
+
+50% tests passed, 1 tests failed out of 2
+
+Total Test time (real) =   8.07 sec
+
+The following tests FAILED:
+	  2 - test_reload (Failed)
+Errors while running CTest
+ctest exit 8
+== with the fix
+qnx-hvf: the guest runs the tests from <work>/build (shared, no copies)
+Test project <work>/build
+    Start 1: test_level
+1/2 Test #1: test_level .......................   Passed    0.13 sec
+    Start 2: test_reload
+2/2 Test #2: test_reload ......................   Passed    0.13 sec
+
+100% tests passed out of 2
+
+Total Test time (real) =   0.26 sec
+ctest exit 0

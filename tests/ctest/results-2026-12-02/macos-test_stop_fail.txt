@@ -1,0 +1,13 @@
+$ ./test_stop_fail   # cmocka 2.0.3 as released, built for macOS
+[==========] tests: Running 3 test(s).
+[ RUN      ] test_stop_fails_when_not_returned_values_exist
+[  ERROR   ] --- Has remaining non-returned values: mock_test_b_will_return
+(null):4342826991: note: remaining item was declared here
+
+
+$ ./test_stop_fail   # with cmocka-symbolvalue.patch
+[==========] tests: Running 3 test(s).
+[ RUN      ] test_stop_fails_when_not_returned_values_exist
+[  ERROR   ] --- Has remaining non-returned values: mock_test_b_will_return
+<work>/cmocka/tests/test_stop_fail.c:53: note: remaining item was declared here
+

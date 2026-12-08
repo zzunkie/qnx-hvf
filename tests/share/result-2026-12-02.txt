@@ -1,0 +1,13 @@
+$ tests/share/run.sh <image dir>
+ok    guest sees the Mac file
+ok    write and append in the guest
+ok    the Mac reads what the guest wrote
+ok    rename into a new subdirectory
+ok    symlink and read through it
+ok    chmod
+ok    set a file time
+ok    2.5 MB file written in 64 KiB blocks
+ok    remove a tree right after using it
+ok    run a program from the share
+ok    run it again after a rebuild on the Mac
+0 failed

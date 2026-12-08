@@ -1,0 +1,637 @@
+# tests/kinds/run.sh <image dir> 5 <work>, 2026-12-08 (QEMU 11.1.3 with the patches, QNX SDP 8.0; one test at a time, --hang 5)
+
+test                   right  what it does
+k01_mutex_order          5/5  Two threads take two mutexes in opposite order.
+k02_two_processes        5/5  A process asks its child, the child asks back, and the thread that gets the question needs a mutex the first thread holds.
+k03_join                 5/5  The main thread joins a worker while it still holds the mutex the worker needs to finish.
+k04_no_reply             5/5  A server thread leaves one kind of request without a reply and goes back to MsgReceive.
+k05_missed_signal        5/5  The worker signals the condition variable before the main thread waits on it, and the main thread waits without checking a flag.
+k06_semaphore            5/5  A worker returns early on an error and never posts the semaphore the main thread waits on.
+k07_priority             5/5  On CPU 0 only: a thread at priority 30 asks a server at priority 10 on a channel with _NTO_CHF_FIXED_PRIORITY, while a thread at priority 20 spins.
+k08_no_receiver          5/5  The server thread waits for a file before it starts receiving, and the file never appears, so the main thread's message is never received.
+k09_pipe                 5/5  The main thread reads a pipe whose writer thread waits for a go-ahead the reader was supposed to give first.
+n01_slow_pass            5/5  Slow, but done well within the limit.
+n02_busy                 5/5  Busy, not waiting: a loop that runs past the limit.
+n03_sleep                5/5  Polls for a file in a sleep loop past the limit: slow, with no other thread involved.
+n04_slow_holder          5/5  The main thread waits for a mutex that another thread holds through slow work: a long wait, with no cycle.
+n05_server_pass          5/5  A server thread answers 1,000 messages and then waits in MsgReceive while the test returns: done within the limit.
+all                    70/70
+
+"run": 90665 messages, the named thread logged the REC_MESSAGE for 90616 (99.95%)
+"ready": 18 messages, the named thread logged the REC_MESSAGE for 8 (44.44%)
+12 traces
+
+== round 1
+qnx-hvf: the guest runs the tests from <work>/build (shared, no copies)
+Test project <work>/build
+      Start  1: k01_mutex_order
+ 1/14 Test  #1: k01_mutex_order ..................***Failed    6.90 sec
+qnx-hvf: k01_mutex_order was still running after 5 s, so it was stopped. Its threads were waiting:
+  757781 tid 1          10r  MUTEX  sync_mutex_lock  for a mutex 757781/2 holds  main() k01_mutex_order.c:28
+  757781 tid 2 auditor  10r  MUTEX  sync_mutex_lock  for a mutex 757781/1 holds  auditor() k01_mutex_order.c:15
+qnx-hvf: the waits form a cycle: 757781/1 -> 757781/2 -> 757781/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k01_mutex_order.hang
+
+      Start  2: k02_two_processes
+ 2/14 Test  #2: k02_two_processes ................***Failed    7.42 sec
+qnx-hvf: k02_two_processes was still running after 5 s, so it was stopped. Its threads were waiting:
+  1060885 tid 1              10r  REPLY  msg_sendv        for 1069079/1 (its child) to reply  main() k02_two_processes.c:87
+  1060885 tid 2 server       10r  MUTEX  sync_mutex_lock  for a mutex 1060885/1 holds         server() k02_two_processes.c:53
+  1069079 (its child) tid 1  10r  REPLY  msg_sendv        for 1060885/2 to reply              child() k02_two_processes.c:68 < main() k02_two_processes.c:76
+qnx-hvf: the waits form a cycle: 1060885/1 -> 1069079/1 -> 1060885/2 -> 1060885/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k02_two_processes.hang
+
+      Start  3: k03_join
+ 3/14 Test  #3: k03_join .........................***Failed    6.89 sec
+qnx-hvf: k03_join was still running after 5 s, so it was stopped. Its threads were waiting:
+  1396757 tid 1         10r  JOIN   thread_join      for 1396757/2 to exit        main() k03_join.c:28
+  1396757 tid 2 worker  10r  MUTEX  sync_mutex_lock  for a mutex 1396757/1 holds  worker() k03_join.c:16
+qnx-hvf: the waits form a cycle: 1396757/1 -> 1396757/2 -> 1396757/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k03_join.hang
+
+      Start  4: k04_no_reply
+ 4/14 Test  #4: k04_no_reply .....................***Failed    6.91 sec
+qnx-hvf: k04_no_reply was still running after 5 s, so it was stopped. Its threads were waiting:
+  1699861 tid 1         10r  REPLY    msg_sendv     for 1699861/2 to reply      main() k04_no_reply.c:42
+  1699861 tid 2 server  10r  RECEIVE  msg_receivev  for a message on channel 1  server() k04_no_reply.c:17
+qnx-hvf: 1699861/2 received the message from 1699861/1 and has not replied; it waits in MsgReceive again
+qnx-hvf: report.html, thread table and cores in <work>/build/k04_no_reply.hang
+
+      Start  5: k05_missed_signal
+ 5/14 Test  #5: k05_missed_signal ................***Failed    6.88 sec
+qnx-hvf: k05_missed_signal was still running after 5 s, so it was stopped. Its threads were waiting:
+  2002965 tid 1  10r  CONDVAR  sync_condvar_wa  on a condition variable at 0x3b9593c010  main() k05_missed_signal.c:29
+  2002965 tid 2  10r  DEAD     thread_destroy   exited, not joined                     
+qnx-hvf: the other threads of 2002965 have exited or are blocked, so only another process could wake 2002965/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k05_missed_signal.hang
+
+      Start  6: k06_semaphore
+ 6/14 Test  #6: k06_semaphore ....................***Failed    6.87 sec
+qnx-hvf: k06_semaphore was still running after 5 s, so it was stopped. Its threads were waiting:
+  2306069 tid 1  10r  SEM   sync_sem_wait   on a semaphore at 0x5269689014  main() k06_semaphore.c:30
+  2306069 tid 2  10r  DEAD  thread_destroy  exited, not joined            
+qnx-hvf: the other threads of 2306069 have exited or are blocked, so only another process could wake 2306069/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k06_semaphore.hang
+
+      Start  7: k07_priority
+ 7/14 Test  #7: k07_priority .....................***Failed    6.79 sec
+qnx-hvf: k07_priority was still running after 5 s, so it was stopped. Its threads were waiting:
+  2609173 tid 1          30f  REPLY    msg_sendv  for 2609173/2 to reply      main() k07_priority.c:57
+  2609173 tid 2 server   10f  READY               ready to run on CPU 0 only  server() k07_priority.c:27
+  2609173 tid 3 spinner  20f  RUNNING             running on CPU 0            spinner() k07_priority.c:40
+qnx-hvf: priority inversion: 2609173/1 (30f) waits for 2609173/2 (10f), which is ready to run, but 2609173/3 (20f) holds CPU 0, its only CPU
+qnx-hvf: 2609173/2 received the message and kept its own priority, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: report.html, thread table and cores in <work>/build/k07_priority.hang
+
+      Start  8: k08_no_receiver
+ 8/14 Test  #8: k08_no_receiver ..................***Failed    6.89 sec
+qnx-hvf: k08_no_receiver was still running after 5 s, so it was stopped. Its threads were waiting:
+  2920469 tid 1         10r  SEND       msg_sendv      for 2920469 to receive  main() k08_no_receiver.c:34
+  2920469 tid 2 server  10r  NANOSLEEP  timer_timeout  sleeping                server() k08_no_receiver.c:17
+qnx-hvf: no thread of 2920469 waits in MsgReceive, so none receives the message of 2920469/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k08_no_receiver.hang
+
+      Start  9: k09_pipe
+ 9/14 Test  #9: k09_pipe .........................***Failed    6.91 sec
+qnx-hvf: k09_pipe was still running after 5 s, so it was stopped. Its threads were waiting:
+  3223573 tid 1           10r  REPLY    msg_sendv        for 122889/5 (pipe) to reply             main() k09_pipe.c:34
+  3223573 tid 2 producer  10r  CONDVAR  sync_condvar_wa  on a condition variable at 0x228c094010  producer() k09_pipe.c:21
+  122889 (pipe) tid 5     10r  RECEIVE  msg_receivev     for a message on channel 1             
+qnx-hvf: 122889/5 (pipe) received the message from 3223573/1 and has not replied; it waits in MsgReceive again
+qnx-hvf: the other threads of 3223573 have exited or are blocked, so only another process could wake 3223573/2
+qnx-hvf: report.html, thread table and cores in <work>/build/k09_pipe.hang
+
+      Start 10: n01_slow_pass
+10/14 Test #10: n01_slow_pass ....................   Passed    2.11 sec
+      Start 11: n02_busy
+11/14 Test #11: n02_busy .........................***Failed    6.86 sec
+qnx-hvf: n02_busy was still running after 5 s, so it was stopped. Its threads were waiting:
+  3563541 tid 1  10r  RUNNING    running on CPU 1  main() n02_busy.c:11
+qnx-hvf: report.html, thread table and cores in <work>/build/n02_busy.hang
+
+      Start 12: n03_sleep
+12/14 Test #12: n03_sleep ........................***Failed    6.99 sec
+qnx-hvf: n03_sleep was still running after 5 s, so it was stopped. Its threads were waiting:
+  3866645 tid 1  10r  NANOSLEEP  timer_timeout  sleeping  main() n03_sleep.c:13
+qnx-hvf: report.html, thread table and cores in <work>/build/n03_sleep.hang
+
+      Start 13: n04_slow_holder
+13/14 Test #13: n04_slow_holder ..................***Failed    6.86 sec
+qnx-hvf: n04_slow_holder was still running after 5 s, so it was stopped. Its threads were waiting:
+  4169749 tid 1            10r  MUTEX      sync_mutex_lock  for a mutex 4169749/2 holds  main() n04_slow_holder.c:26
+  4169749 tid 2 calibrate  10r  NANOSLEEP  timer_timeout    sleeping                     calibrate() n04_slow_holder.c:15
+qnx-hvf: report.html, thread table and cores in <work>/build/n04_slow_holder.hang
+
+      Start 14: n05_server_pass
+14/14 Test #14: n05_server_pass ..................   Passed    0.13 sec
+
+14% tests passed, 12 tests failed out of 14
+
+Total Test time (real) =  85.41 sec
+
+The following tests FAILED:
+	  1 - k01_mutex_order (Failed)
+	  2 - k02_two_processes (Failed)
+	  3 - k03_join (Failed)
+	  4 - k04_no_reply (Failed)
+	  5 - k05_missed_signal (Failed)
+	  6 - k06_semaphore (Failed)
+	  7 - k07_priority (Failed)
+	  8 - k08_no_receiver (Failed)
+	  9 - k09_pipe (Failed)
+	 11 - n02_busy (Failed)
+	 12 - n03_sleep (Failed)
+	 13 - n04_slow_holder (Failed)
+Errors while running CTest
+
+== round 2
+qnx-hvf: the guest runs the tests from <work>/build (shared, no copies)
+Test project <work>/build
+      Start  1: k01_mutex_order
+ 1/14 Test  #1: k01_mutex_order ..................***Failed    6.97 sec
+qnx-hvf: k01_mutex_order was still running after 5 s, so it was stopped. Its threads were waiting:
+  757781 tid 1          10r  MUTEX  sync_mutex_lock  for a mutex 757781/2 holds  main() k01_mutex_order.c:28
+  757781 tid 2 auditor  10r  MUTEX  sync_mutex_lock  for a mutex 757781/1 holds  auditor() k01_mutex_order.c:15
+qnx-hvf: the waits form a cycle: 757781/1 -> 757781/2 -> 757781/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k01_mutex_order.hang
+
+      Start  2: k02_two_processes
+ 2/14 Test  #2: k02_two_processes ................***Failed    7.40 sec
+qnx-hvf: k02_two_processes was still running after 5 s, so it was stopped. Its threads were waiting:
+  1060885 tid 1              10r  REPLY  msg_sendv        for 1069079/1 (its child) to reply  main() k02_two_processes.c:87
+  1060885 tid 2 server       10r  MUTEX  sync_mutex_lock  for a mutex 1060885/1 holds         server() k02_two_processes.c:53
+  1069079 (its child) tid 1  10r  REPLY  msg_sendv        for 1060885/2 to reply              child() k02_two_processes.c:68 < main() k02_two_processes.c:76
+qnx-hvf: the waits form a cycle: 1060885/1 -> 1069079/1 -> 1060885/2 -> 1060885/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k02_two_processes.hang
+
+      Start  3: k03_join
+ 3/14 Test  #3: k03_join .........................***Failed    6.78 sec
+qnx-hvf: k03_join was still running after 5 s, so it was stopped. Its threads were waiting:
+  1396757 tid 1         10r  JOIN   thread_join      for 1396757/2 to exit        main() k03_join.c:28
+  1396757 tid 2 worker  10r  MUTEX  sync_mutex_lock  for a mutex 1396757/1 holds  worker() k03_join.c:16
+qnx-hvf: the waits form a cycle: 1396757/1 -> 1396757/2 -> 1396757/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k03_join.hang
+
+      Start  4: k04_no_reply
+ 4/14 Test  #4: k04_no_reply .....................***Failed    7.31 sec
+qnx-hvf: k04_no_reply was still running after 5 s, so it was stopped. Its threads were waiting:
+  1699861 tid 1         10r  REPLY    msg_sendv     for 1699861/2 to reply      main() k04_no_reply.c:42
+  1699861 tid 2 server  10r  RECEIVE  msg_receivev  for a message on channel 1  server() k04_no_reply.c:17
+qnx-hvf: 1699861/2 received the message from 1699861/1 and has not replied; it waits in MsgReceive again
+qnx-hvf: report.html, thread table and cores in <work>/build/k04_no_reply.hang
+
+      Start  5: k05_missed_signal
+ 5/14 Test  #5: k05_missed_signal ................***Failed    7.14 sec
+qnx-hvf: k05_missed_signal was still running after 5 s, so it was stopped. Its threads were waiting:
+  2002965 tid 1  10r  CONDVAR  sync_condvar_wa  on a condition variable at 0x2f2e33b010  main() k05_missed_signal.c:29
+  2002965 tid 2  10r  DEAD     thread_destroy   exited, not joined                     
+qnx-hvf: the other threads of 2002965 have exited or are blocked, so only another process could wake 2002965/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k05_missed_signal.hang
+
+      Start  6: k06_semaphore
+ 6/14 Test  #6: k06_semaphore ....................***Failed    7.15 sec
+qnx-hvf: k06_semaphore was still running after 5 s, so it was stopped. Its threads were waiting:
+  2306069 tid 1  10r  SEM   sync_sem_wait   on a semaphore at 0x581be28014  main() k06_semaphore.c:30
+  2306069 tid 2  10r  DEAD  thread_destroy  exited, not joined            
+qnx-hvf: the other threads of 2306069 have exited or are blocked, so only another process could wake 2306069/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k06_semaphore.hang
+
+      Start  7: k07_priority
+ 7/14 Test  #7: k07_priority .....................***Failed    7.10 sec
+rm: /tmp/qnx-hvf-pid.74494.k07_priority: No such file or directory
+qnx-hvf: k07_priority was still running after 5 s, so it was stopped. Its threads were waiting:
+  2609173 tid 1          30f  REPLY    msg_sendv  for 2609173/2 to reply      main() k07_priority.c:57
+  2609173 tid 2 server   10f  READY               ready to run on CPU 0 only  server() k07_priority.c:27
+  2609173 tid 3 spinner  20f  RUNNING             running on CPU 0            spinner() k07_priority.c:40
+qnx-hvf: priority inversion: 2609173/1 (30f) waits for 2609173/2 (10f), which is ready to run, but 2609173/3 (20f) holds CPU 0, its only CPU
+qnx-hvf: 2609173/2 received the message and kept its own priority, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: report.html, thread table and cores in <work>/build/k07_priority.hang
+
+      Start  8: k08_no_receiver
+ 8/14 Test  #8: k08_no_receiver ..................***Failed    7.01 sec
+qnx-hvf: k08_no_receiver was still running after 5 s, so it was stopped. Its threads were waiting:
+  2920469 tid 1         10r  SEND       msg_sendv      for 2920469 to receive  main() k08_no_receiver.c:34
+  2920469 tid 2 server  10r  NANOSLEEP  timer_timeout  sleeping                server() k08_no_receiver.c:17
+qnx-hvf: no thread of 2920469 waits in MsgReceive, so none receives the message of 2920469/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k08_no_receiver.hang
+
+      Start  9: k09_pipe
+ 9/14 Test  #9: k09_pipe .........................***Failed    7.04 sec
+qnx-hvf: k09_pipe was still running after 5 s, so it was stopped. Its threads were waiting:
+  3223573 tid 1           10r  REPLY    msg_sendv        for 122889/2 (pipe) to reply             main() k09_pipe.c:34
+  3223573 tid 2 producer  10r  CONDVAR  sync_condvar_wa  on a condition variable at 0x2bee80b010  producer() k09_pipe.c:21
+  122889 (pipe) tid 2     10r  RECEIVE  msg_receivev     for a message on channel 1             
+qnx-hvf: 122889/2 (pipe) received the message from 3223573/1 and has not replied; it waits in MsgReceive again
+qnx-hvf: the other threads of 3223573 have exited or are blocked, so only another process could wake 3223573/2
+qnx-hvf: report.html, thread table and cores in <work>/build/k09_pipe.hang
+
+      Start 10: n01_slow_pass
+10/14 Test #10: n01_slow_pass ....................   Passed    2.09 sec
+      Start 11: n02_busy
+11/14 Test #11: n02_busy .........................***Failed    6.91 sec
+qnx-hvf: n02_busy was still running after 5 s, so it was stopped. Its threads were waiting:
+  3563541 tid 1  10r  RUNNING    running on CPU 3  main() n02_busy.c:11
+qnx-hvf: report.html, thread table and cores in <work>/build/n02_busy.hang
+
+      Start 12: n03_sleep
+12/14 Test #12: n03_sleep ........................***Failed    6.85 sec
+qnx-hvf: n03_sleep was still running after 5 s, so it was stopped. Its threads were waiting:
+  3866645 tid 1  10r  NANOSLEEP  timer_timeout  sleeping  main() n03_sleep.c:13
+qnx-hvf: report.html, thread table and cores in <work>/build/n03_sleep.hang
+
+      Start 13: n04_slow_holder
+13/14 Test #13: n04_slow_holder ..................***Failed    6.94 sec
+qnx-hvf: n04_slow_holder was still running after 5 s, so it was stopped. Its threads were waiting:
+  4169749 tid 1            10r  MUTEX      sync_mutex_lock  for a mutex 4169749/2 holds  main() n04_slow_holder.c:26
+  4169749 tid 2 calibrate  10r  NANOSLEEP  timer_timeout    sleeping                     calibrate() n04_slow_holder.c:15
+qnx-hvf: report.html, thread table and cores in <work>/build/n04_slow_holder.hang
+
+      Start 14: n05_server_pass
+14/14 Test #14: n05_server_pass ..................   Passed    0.13 sec
+
+14% tests passed, 12 tests failed out of 14
+
+Total Test time (real) =  86.83 sec
+
+The following tests FAILED:
+	  1 - k01_mutex_order (Failed)
+	  2 - k02_two_processes (Failed)
+	  3 - k03_join (Failed)
+	  4 - k04_no_reply (Failed)
+	  5 - k05_missed_signal (Failed)
+	  6 - k06_semaphore (Failed)
+	  7 - k07_priority (Failed)
+	  8 - k08_no_receiver (Failed)
+	  9 - k09_pipe (Failed)
+	 11 - n02_busy (Failed)
+	 12 - n03_sleep (Failed)
+	 13 - n04_slow_holder (Failed)
+Errors while running CTest
+
+== round 3
+qnx-hvf: the guest runs the tests from <work>/build (shared, no copies)
+Test project <work>/build
+      Start  1: k01_mutex_order
+ 1/14 Test  #1: k01_mutex_order ..................***Failed    6.91 sec
+qnx-hvf: k01_mutex_order was still running after 5 s, so it was stopped. Its threads were waiting:
+  757781 tid 1          10r  MUTEX  sync_mutex_lock  for a mutex 757781/2 holds  main() k01_mutex_order.c:28
+  757781 tid 2 auditor  10r  MUTEX  sync_mutex_lock  for a mutex 757781/1 holds  auditor() k01_mutex_order.c:15
+qnx-hvf: the waits form a cycle: 757781/1 -> 757781/2 -> 757781/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k01_mutex_order.hang
+
+      Start  2: k02_two_processes
+ 2/14 Test  #2: k02_two_processes ................***Failed    7.39 sec
+qnx-hvf: k02_two_processes was still running after 5 s, so it was stopped. Its threads were waiting:
+  1060885 tid 1              10r  REPLY  msg_sendv        for 1069079/1 (its child) to reply  main() k02_two_processes.c:87
+  1060885 tid 2 server       10r  MUTEX  sync_mutex_lock  for a mutex 1060885/1 holds         server() k02_two_processes.c:53
+  1069079 (its child) tid 1  10r  REPLY  msg_sendv        for 1060885/2 to reply              child() k02_two_processes.c:68 < main() k02_two_processes.c:76
+qnx-hvf: the waits form a cycle: 1060885/1 -> 1069079/1 -> 1060885/2 -> 1060885/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k02_two_processes.hang
+
+      Start  3: k03_join
+ 3/14 Test  #3: k03_join .........................***Failed    6.89 sec
+qnx-hvf: k03_join was still running after 5 s, so it was stopped. Its threads were waiting:
+  1396757 tid 1         10r  JOIN   thread_join      for 1396757/2 to exit        main() k03_join.c:28
+  1396757 tid 2 worker  10r  MUTEX  sync_mutex_lock  for a mutex 1396757/1 holds  worker() k03_join.c:16
+qnx-hvf: the waits form a cycle: 1396757/1 -> 1396757/2 -> 1396757/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k03_join.hang
+
+      Start  4: k04_no_reply
+ 4/14 Test  #4: k04_no_reply .....................***Failed    6.88 sec
+qnx-hvf: k04_no_reply was still running after 5 s, so it was stopped. Its threads were waiting:
+  1699861 tid 1         10r  REPLY    msg_sendv     for 1699861/2 to reply      main() k04_no_reply.c:42
+  1699861 tid 2 server  10r  RECEIVE  msg_receivev  for a message on channel 1  server() k04_no_reply.c:17
+qnx-hvf: 1699861/2 received the message from 1699861/1 and has not replied; it waits in MsgReceive again
+qnx-hvf: report.html, thread table and cores in <work>/build/k04_no_reply.hang
+
+      Start  5: k05_missed_signal
+ 5/14 Test  #5: k05_missed_signal ................***Failed    6.86 sec
+qnx-hvf: k05_missed_signal was still running after 5 s, so it was stopped. Its threads were waiting:
+  2002965 tid 1  10r  CONDVAR  sync_condvar_wa  on a condition variable at 0x1169c61010  main() k05_missed_signal.c:29
+  2002965 tid 2  10r  DEAD     thread_destroy   exited, not joined                     
+qnx-hvf: the other threads of 2002965 have exited or are blocked, so only another process could wake 2002965/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k05_missed_signal.hang
+
+      Start  6: k06_semaphore
+ 6/14 Test  #6: k06_semaphore ....................***Failed    6.98 sec
+qnx-hvf: k06_semaphore was still running after 5 s, so it was stopped. Its threads were waiting:
+  2306069 tid 1  10r  SEM   sync_sem_wait   on a semaphore at 0x15ea843014  main() k06_semaphore.c:30
+  2306069 tid 2  10r  DEAD  thread_destroy  exited, not joined            
+qnx-hvf: the other threads of 2306069 have exited or are blocked, so only another process could wake 2306069/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k06_semaphore.hang
+
+      Start  7: k07_priority
+ 7/14 Test  #7: k07_priority .....................***Failed    6.87 sec
+qnx-hvf: k07_priority was still running after 5 s, so it was stopped. Its threads were waiting:
+  2609173 tid 1          30f  REPLY    msg_sendv  for 2609173/2 to reply      main() k07_priority.c:57
+  2609173 tid 2 server   10f  READY               ready to run on CPU 0 only  server() k07_priority.c:27
+  2609173 tid 3 spinner  20f  RUNNING             running on CPU 0            spinner() k07_priority.c:40
+qnx-hvf: priority inversion: 2609173/1 (30f) waits for 2609173/2 (10f), which is ready to run, but 2609173/3 (20f) holds CPU 0, its only CPU
+qnx-hvf: 2609173/2 received the message and kept its own priority, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: report.html, thread table and cores in <work>/build/k07_priority.hang
+
+      Start  8: k08_no_receiver
+ 8/14 Test  #8: k08_no_receiver ..................***Failed    6.90 sec
+qnx-hvf: k08_no_receiver was still running after 5 s, so it was stopped. Its threads were waiting:
+  2920469 tid 1         10r  SEND       msg_sendv      for 2920469 to receive  main() k08_no_receiver.c:34
+  2920469 tid 2 server  10r  NANOSLEEP  timer_timeout  sleeping                server() k08_no_receiver.c:17
+qnx-hvf: no thread of 2920469 waits in MsgReceive, so none receives the message of 2920469/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k08_no_receiver.hang
+
+      Start  9: k09_pipe
+ 9/14 Test  #9: k09_pipe .........................***Failed    6.93 sec
+qnx-hvf: k09_pipe was still running after 5 s, so it was stopped. Its threads were waiting:
+  3223573 tid 1           10r  REPLY    msg_sendv        for 122889/7 (pipe) to reply             main() k09_pipe.c:34
+  3223573 tid 2 producer  10r  CONDVAR  sync_condvar_wa  on a condition variable at 0x20ce125010  producer() k09_pipe.c:21
+  122889 (pipe) tid 7     10r  RECEIVE                                                          
+qnx-hvf: 122889/7 (pipe) received the message from 3223573/1 and has not replied; it waits in MsgReceive again
+qnx-hvf: the other threads of 3223573 have exited or are blocked, so only another process could wake 3223573/2
+qnx-hvf: report.html, thread table and cores in <work>/build/k09_pipe.hang
+
+      Start 10: n01_slow_pass
+10/14 Test #10: n01_slow_pass ....................   Passed    2.10 sec
+      Start 11: n02_busy
+11/14 Test #11: n02_busy .........................***Failed    6.86 sec
+qnx-hvf: n02_busy was still running after 5 s, so it was stopped. Its threads were waiting:
+  3563541 tid 1  10r  RUNNING    running on CPU 2  main() n02_busy.c:11
+qnx-hvf: report.html, thread table and cores in <work>/build/n02_busy.hang
+
+      Start 12: n03_sleep
+12/14 Test #12: n03_sleep ........................***Failed    6.87 sec
+qnx-hvf: n03_sleep was still running after 5 s, so it was stopped. Its threads were waiting:
+  3866645 tid 1  10r  NANOSLEEP  timer_timeout  sleeping  main() n03_sleep.c:13
+qnx-hvf: report.html, thread table and cores in <work>/build/n03_sleep.hang
+
+      Start 13: n04_slow_holder
+13/14 Test #13: n04_slow_holder ..................***Failed    6.92 sec
+qnx-hvf: n04_slow_holder was still running after 5 s, so it was stopped. Its threads were waiting:
+  4169749 tid 1            10r  MUTEX      sync_mutex_lock  for a mutex 4169749/2 holds  main() n04_slow_holder.c:26
+  4169749 tid 2 calibrate  10r  NANOSLEEP  timer_timeout    sleeping                     calibrate() n04_slow_holder.c:15
+qnx-hvf: report.html, thread table and cores in <work>/build/n04_slow_holder.hang
+
+      Start 14: n05_server_pass
+14/14 Test #14: n05_server_pass ..................   Passed    0.13 sec
+
+14% tests passed, 12 tests failed out of 14
+
+Total Test time (real) =  85.50 sec
+
+The following tests FAILED:
+	  1 - k01_mutex_order (Failed)
+	  2 - k02_two_processes (Failed)
+	  3 - k03_join (Failed)
+	  4 - k04_no_reply (Failed)
+	  5 - k05_missed_signal (Failed)
+	  6 - k06_semaphore (Failed)
+	  7 - k07_priority (Failed)
+	  8 - k08_no_receiver (Failed)
+	  9 - k09_pipe (Failed)
+	 11 - n02_busy (Failed)
+	 12 - n03_sleep (Failed)
+	 13 - n04_slow_holder (Failed)
+Errors while running CTest
+
+== round 4
+qnx-hvf: the guest runs the tests from <work>/build (shared, no copies)
+Test project <work>/build
+      Start  1: k01_mutex_order
+ 1/14 Test  #1: k01_mutex_order ..................***Failed    6.88 sec
+qnx-hvf: k01_mutex_order was still running after 5 s, so it was stopped. Its threads were waiting:
+  757781 tid 1          10r  MUTEX  sync_mutex_lock  for a mutex 757781/2 holds  main() k01_mutex_order.c:28
+  757781 tid 2 auditor  10r  MUTEX  sync_mutex_lock  for a mutex 757781/1 holds  auditor() k01_mutex_order.c:15
+qnx-hvf: the waits form a cycle: 757781/1 -> 757781/2 -> 757781/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k01_mutex_order.hang
+
+      Start  2: k02_two_processes
+ 2/14 Test  #2: k02_two_processes ................***Failed    7.37 sec
+qnx-hvf: k02_two_processes was still running after 5 s, so it was stopped. Its threads were waiting:
+  1060885 tid 1              10r  REPLY  msg_sendv        for 1069079/1 (its child) to reply  main() k02_two_processes.c:87
+  1060885 tid 2 server       10r  MUTEX  sync_mutex_lock  for a mutex 1060885/1 holds         server() k02_two_processes.c:53
+  1069079 (its child) tid 1  10r  REPLY  msg_sendv        for 1060885/2 to reply              child() k02_two_processes.c:68 < main() k02_two_processes.c:76
+qnx-hvf: the waits form a cycle: 1060885/1 -> 1069079/1 -> 1060885/2 -> 1060885/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k02_two_processes.hang
+
+      Start  3: k03_join
+ 3/14 Test  #3: k03_join .........................***Failed    6.90 sec
+qnx-hvf: k03_join was still running after 5 s, so it was stopped. Its threads were waiting:
+  1396757 tid 1         10r  JOIN   thread_join      for 1396757/2 to exit        main() k03_join.c:28
+  1396757 tid 2 worker  10r  MUTEX  sync_mutex_lock  for a mutex 1396757/1 holds  worker() k03_join.c:16
+qnx-hvf: the waits form a cycle: 1396757/1 -> 1396757/2 -> 1396757/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k03_join.hang
+
+      Start  4: k04_no_reply
+ 4/14 Test  #4: k04_no_reply .....................***Failed    6.92 sec
+qnx-hvf: k04_no_reply was still running after 5 s, so it was stopped. Its threads were waiting:
+  1699861 tid 1         10r  REPLY    msg_sendv     for 1699861/2 to reply      main() k04_no_reply.c:42
+  1699861 tid 2 server  10r  RECEIVE  msg_receivev  for a message on channel 1  server() k04_no_reply.c:17
+qnx-hvf: 1699861/2 received the message from 1699861/1 and has not replied; it waits in MsgReceive again
+qnx-hvf: report.html, thread table and cores in <work>/build/k04_no_reply.hang
+
+      Start  5: k05_missed_signal
+ 5/14 Test  #5: k05_missed_signal ................***Failed    6.89 sec
+qnx-hvf: k05_missed_signal was still running after 5 s, so it was stopped. Its threads were waiting:
+  2002965 tid 1  10r  CONDVAR  sync_condvar_wa  on a condition variable at 0x37c512f010  main() k05_missed_signal.c:29
+  2002965 tid 2  10r  DEAD     thread_destroy   exited, not joined                     
+qnx-hvf: the other threads of 2002965 have exited or are blocked, so only another process could wake 2002965/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k05_missed_signal.hang
+
+      Start  6: k06_semaphore
+ 6/14 Test  #6: k06_semaphore ....................***Failed    6.95 sec
+qnx-hvf: k06_semaphore was still running after 5 s, so it was stopped. Its threads were waiting:
+  2306069 tid 1  10r  SEM   sync_sem_wait   on a semaphore at 0x4fd93c1014  main() k06_semaphore.c:30
+  2306069 tid 2  10r  DEAD  thread_destroy  exited, not joined            
+qnx-hvf: the other threads of 2306069 have exited or are blocked, so only another process could wake 2306069/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k06_semaphore.hang
+
+      Start  7: k07_priority
+ 7/14 Test  #7: k07_priority .....................***Failed    6.80 sec
+qnx-hvf: k07_priority was still running after 5 s, so it was stopped. Its threads were waiting:
+  2609173 tid 1          30f  REPLY    msg_sendv  for 2609173/2 to reply      main() k07_priority.c:57
+  2609173 tid 2 server   10f  READY               ready to run on CPU 0 only  server() k07_priority.c:27
+  2609173 tid 3 spinner  20f  RUNNING             running on CPU 0            spinner() k07_priority.c:40
+qnx-hvf: priority inversion: 2609173/1 (30f) waits for 2609173/2 (10f), which is ready to run, but 2609173/3 (20f) holds CPU 0, its only CPU
+qnx-hvf: 2609173/2 received the message and kept its own priority, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: report.html, thread table and cores in <work>/build/k07_priority.hang
+
+      Start  8: k08_no_receiver
+ 8/14 Test  #8: k08_no_receiver ..................***Failed    6.95 sec
+qnx-hvf: k08_no_receiver was still running after 5 s, so it was stopped. Its threads were waiting:
+  2920469 tid 1         10r  SEND       msg_sendv      for 2920469 to receive  main() k08_no_receiver.c:34
+  2920469 tid 2 server  10r  NANOSLEEP  timer_timeout  sleeping                server() k08_no_receiver.c:17
+qnx-hvf: no thread of 2920469 waits in MsgReceive, so none receives the message of 2920469/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k08_no_receiver.hang
+
+      Start  9: k09_pipe
+ 9/14 Test  #9: k09_pipe .........................***Failed    6.99 sec
+qnx-hvf: k09_pipe was still running after 5 s, so it was stopped. Its threads were waiting:
+  3223573 tid 1           10r  REPLY    msg_sendv        for 122889 (pipe) to reply               main() k09_pipe.c:34
+  3223573 tid 2 producer  10r  CONDVAR  sync_condvar_wa  on a condition variable at 0x1ec37fe010  producer() k09_pipe.c:21
+qnx-hvf: 122889/5 (pipe) received the message from 3223573/1 and has not replied; that thread has exited since
+qnx-hvf: the other threads of 3223573 have exited or are blocked, so only another process could wake 3223573/2
+qnx-hvf: report.html, thread table and cores in <work>/build/k09_pipe.hang
+
+      Start 10: n01_slow_pass
+10/14 Test #10: n01_slow_pass ....................   Passed    2.14 sec
+      Start 11: n02_busy
+11/14 Test #11: n02_busy .........................***Failed    6.82 sec
+qnx-hvf: n02_busy was still running after 5 s, so it was stopped. Its threads were waiting:
+  3563541 tid 1  10r  RUNNING    running on CPU 1  main() n02_busy.c:11
+qnx-hvf: report.html, thread table and cores in <work>/build/n02_busy.hang
+
+      Start 12: n03_sleep
+12/14 Test #12: n03_sleep ........................***Failed    6.87 sec
+qnx-hvf: n03_sleep was still running after 5 s, so it was stopped. Its threads were waiting:
+  3866645 tid 1  10r  NANOSLEEP  timer_timeout  sleeping  main() n03_sleep.c:13
+qnx-hvf: report.html, thread table and cores in <work>/build/n03_sleep.hang
+
+      Start 13: n04_slow_holder
+13/14 Test #13: n04_slow_holder ..................***Failed    6.98 sec
+qnx-hvf: n04_slow_holder was still running after 5 s, so it was stopped. Its threads were waiting:
+  4169749 tid 1            10r  MUTEX      sync_mutex_lock  for a mutex 4169749/2 holds  main() n04_slow_holder.c:26
+  4169749 tid 2 calibrate  10r  NANOSLEEP  timer_timeout    sleeping                     calibrate() n04_slow_holder.c:15
+qnx-hvf: report.html, thread table and cores in <work>/build/n04_slow_holder.hang
+
+      Start 14: n05_server_pass
+14/14 Test #14: n05_server_pass ..................   Passed    0.13 sec
+
+14% tests passed, 12 tests failed out of 14
+
+Total Test time (real) =  85.59 sec
+
+The following tests FAILED:
+	  1 - k01_mutex_order (Failed)
+	  2 - k02_two_processes (Failed)
+	  3 - k03_join (Failed)
+	  4 - k04_no_reply (Failed)
+	  5 - k05_missed_signal (Failed)
+	  6 - k06_semaphore (Failed)
+	  7 - k07_priority (Failed)
+	  8 - k08_no_receiver (Failed)
+	  9 - k09_pipe (Failed)
+	 11 - n02_busy (Failed)
+	 12 - n03_sleep (Failed)
+	 13 - n04_slow_holder (Failed)
+Errors while running CTest
+
+== round 5
+qnx-hvf: the guest runs the tests from <work>/build (shared, no copies)
+Test project <work>/build
+      Start  1: k01_mutex_order
+ 1/14 Test  #1: k01_mutex_order ..................***Failed    6.90 sec
+qnx-hvf: k01_mutex_order was still running after 5 s, so it was stopped. Its threads were waiting:
+  757781 tid 1          10r  MUTEX  sync_mutex_lock  for a mutex 757781/2 holds  main() k01_mutex_order.c:28
+  757781 tid 2 auditor  10r  MUTEX  sync_mutex_lock  for a mutex 757781/1 holds  auditor() k01_mutex_order.c:15
+qnx-hvf: the waits form a cycle: 757781/1 -> 757781/2 -> 757781/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k01_mutex_order.hang
+
+      Start  2: k02_two_processes
+ 2/14 Test  #2: k02_two_processes ................***Failed    7.32 sec
+qnx-hvf: k02_two_processes was still running after 5 s, so it was stopped. Its threads were waiting:
+  1060885 tid 1              10r  REPLY  msg_sendv        for 1069079/1 (its child) to reply  main() k02_two_processes.c:87
+  1060885 tid 2 server       10r  MUTEX  sync_mutex_lock  for a mutex 1060885/1 holds         server() k02_two_processes.c:53
+  1069079 (its child) tid 1  10r  REPLY  msg_sendv        for 1060885/2 to reply              child() k02_two_processes.c:68 < main() k02_two_processes.c:76
+qnx-hvf: the waits form a cycle: 1060885/1 -> 1069079/1 -> 1060885/2 -> 1060885/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k02_two_processes.hang
+
+      Start  3: k03_join
+ 3/14 Test  #3: k03_join .........................***Failed    6.88 sec
+qnx-hvf: k03_join was still running after 5 s, so it was stopped. Its threads were waiting:
+  1396757 tid 1         10r  JOIN   thread_join      for 1396757/2 to exit        main() k03_join.c:28
+  1396757 tid 2 worker  10r  MUTEX  sync_mutex_lock  for a mutex 1396757/1 holds  worker() k03_join.c:16
+qnx-hvf: the waits form a cycle: 1396757/1 -> 1396757/2 -> 1396757/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k03_join.hang
+
+      Start  4: k04_no_reply
+ 4/14 Test  #4: k04_no_reply .....................***Failed    6.90 sec
+qnx-hvf: k04_no_reply was still running after 5 s, so it was stopped. Its threads were waiting:
+  1699861 tid 1         10r  REPLY    msg_sendv     for 1699861/2 to reply      main() k04_no_reply.c:42
+  1699861 tid 2 server  10r  RECEIVE  msg_receivev  for a message on channel 1  server() k04_no_reply.c:17
+qnx-hvf: 1699861/2 received the message from 1699861/1 and has not replied; it waits in MsgReceive again
+qnx-hvf: report.html, thread table and cores in <work>/build/k04_no_reply.hang
+
+      Start  5: k05_missed_signal
+ 5/14 Test  #5: k05_missed_signal ................***Failed    6.99 sec
+qnx-hvf: k05_missed_signal was still running after 5 s, so it was stopped. Its threads were waiting:
+  2002965 tid 1  10r  CONDVAR  sync_condvar_wa  on a condition variable at 0x43d19f6010  main() k05_missed_signal.c:29
+  2002965 tid 2  10r  DEAD     thread_destroy   exited, not joined                     
+qnx-hvf: the other threads of 2002965 have exited or are blocked, so only another process could wake 2002965/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k05_missed_signal.hang
+
+      Start  6: k06_semaphore
+ 6/14 Test  #6: k06_semaphore ....................***Failed    6.89 sec
+qnx-hvf: k06_semaphore was still running after 5 s, so it was stopped. Its threads were waiting:
+  2306069 tid 1  10r  SEM   sync_sem_wait   on a semaphore at 0x5fe8b4f014  main() k06_semaphore.c:30
+  2306069 tid 2  10r  DEAD  thread_destroy  exited, not joined            
+qnx-hvf: the other threads of 2306069 have exited or are blocked, so only another process could wake 2306069/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k06_semaphore.hang
+
+      Start  7: k07_priority
+ 7/14 Test  #7: k07_priority .....................***Failed    6.87 sec
+qnx-hvf: k07_priority was still running after 5 s, so it was stopped. Its threads were waiting:
+  2609173 tid 1          30f  REPLY    msg_sendv  for 2609173/2 to reply      main() k07_priority.c:57
+  2609173 tid 2 server   10f  READY               ready to run on CPU 0 only  server() k07_priority.c:27
+  2609173 tid 3 spinner  20f  RUNNING             running on CPU 0            spinner() k07_priority.c:40
+qnx-hvf: priority inversion: 2609173/1 (30f) waits for 2609173/2 (10f), which is ready to run, but 2609173/3 (20f) holds CPU 0, its only CPU
+qnx-hvf: 2609173/2 received the message and kept its own priority, as on a channel with _NTO_CHF_FIXED_PRIORITY
+qnx-hvf: report.html, thread table and cores in <work>/build/k07_priority.hang
+
+      Start  8: k08_no_receiver
+ 8/14 Test  #8: k08_no_receiver ..................***Failed    6.90 sec
+qnx-hvf: k08_no_receiver was still running after 5 s, so it was stopped. Its threads were waiting:
+  2920469 tid 1         10r  SEND       msg_sendv      for 2920469 to receive  main() k08_no_receiver.c:34
+  2920469 tid 2 server  10r  NANOSLEEP  timer_timeout  sleeping                server() k08_no_receiver.c:17
+qnx-hvf: no thread of 2920469 waits in MsgReceive, so none receives the message of 2920469/1
+qnx-hvf: report.html, thread table and cores in <work>/build/k08_no_receiver.hang
+
+      Start  9: k09_pipe
+ 9/14 Test  #9: k09_pipe .........................***Failed    6.90 sec
+qnx-hvf: k09_pipe was still running after 5 s, so it was stopped. Its threads were waiting:
+  3223573 tid 1           10r  REPLY    msg_sendv        for 122889/6 (pipe) to reply             main() k09_pipe.c:34
+  3223573 tid 2 producer  10r  CONDVAR  sync_condvar_wa  on a condition variable at 0x31cbf23010  producer() k09_pipe.c:21
+  122889 (pipe) tid 6     10r  RECEIVE  msg_receivev     for a message on channel 1             
+qnx-hvf: 122889/6 (pipe) received the message from 3223573/1 and has not replied; it waits in MsgReceive again
+qnx-hvf: the other threads of 3223573 have exited or are blocked, so only another process could wake 3223573/2
+qnx-hvf: report.html, thread table and cores in <work>/build/k09_pipe.hang
+
+      Start 10: n01_slow_pass
+10/14 Test #10: n01_slow_pass ....................   Passed    2.13 sec
+      Start 11: n02_busy
+11/14 Test #11: n02_busy .........................***Failed    6.86 sec
+qnx-hvf: n02_busy was still running after 5 s, so it was stopped. Its threads were waiting:
+  3563541 tid 1  10r  RUNNING    running on CPU 2  main() n02_busy.c:11
+qnx-hvf: report.html, thread table and cores in <work>/build/n02_busy.hang
+
+      Start 12: n03_sleep
+12/14 Test #12: n03_sleep ........................***Failed    6.94 sec
+qnx-hvf: n03_sleep was still running after 5 s, so it was stopped. Its threads were waiting:
+  3866645 tid 1  10r  NANOSLEEP  timer_timeout  sleeping  main() n03_sleep.c:13
+qnx-hvf: report.html, thread table and cores in <work>/build/n03_sleep.hang
+
+      Start 13: n04_slow_holder
+13/14 Test #13: n04_slow_holder ..................***Failed    6.92 sec
+qnx-hvf: n04_slow_holder was still running after 5 s, so it was stopped. Its threads were waiting:
+  4169749 tid 1            10r  MUTEX      sync_mutex_lock  for a mutex 4169749/2 holds  main() n04_slow_holder.c:26
+  4169749 tid 2 calibrate  10r  NANOSLEEP  timer_timeout    sleeping                     calibrate() n04_slow_holder.c:15
+qnx-hvf: report.html, thread table and cores in <work>/build/n04_slow_holder.hang
+
+      Start 14: n05_server_pass
+14/14 Test #14: n05_server_pass ..................   Passed    0.13 sec
+
+14% tests passed, 12 tests failed out of 14
+
+Total Test time (real) =  85.52 sec
+
+The following tests FAILED:
+	  1 - k01_mutex_order (Failed)
+	  2 - k02_two_processes (Failed)
+	  3 - k03_join (Failed)
+	  4 - k04_no_reply (Failed)
+	  5 - k05_missed_signal (Failed)
+	  6 - k06_semaphore (Failed)
+	  7 - k07_priority (Failed)
+	  8 - k08_no_receiver (Failed)
+	  9 - k09_pipe (Failed)
+	 11 - n02_busy (Failed)
+	 12 - n03_sleep (Failed)
+	 13 - n04_slow_holder (Failed)
+Errors while running CTest

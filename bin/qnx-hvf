@@ -1,0 +1,655 @@
+#!/bin/sh
+# qnx-hvf: build and run QNX 8.0 for aarch64 on an Apple Silicon Mac, with the
+# guest's instructions running on the Mac's own CPU (Hypervisor.framework).
+#
+#   qnx-hvf setup [<dir>]          once the SDP is installed, up to a first
+#                                  ctest: checks this Mac, gets the patched QEMU,
+#                                  builds the image in <dir> and runs the tests
+#                                  of examples/hang; run it again after any step
+#                                  it stops at
+#   qnx-hvf doctor                 check this Mac, QEMU, Docker and the SDP
+#   qnx-hvf qemu [--download]      build the patched QEMU (once, ~10 min), or
+#                                  download the prebuilt one (6 MB)
+#   qnx-hvf image <dir> [opts]     make a QNX 8.0 aarch64 image with mkqnximage
+#   qnx-hvf run <dir> [opts]       boot it; the QNX console is this terminal;
+#                                  --share DIR mounts a Mac directory in the
+#                                  guest at the same path (NFS, no root needed)
+#   qnx-hvf ssh [port]             ssh into the running guest as root
+#   qnx-hvf cc <out> <src.c...>    build for the guest with the SDP's qcc (-g)
+#   qnx-hvf exec <prog> [args]     run a program in the guest: in place when it
+#                                  is in a shared directory, else from a copy
+#   qnx-hvf test <dir> <src.c...>  build, boot the image if needed, run, PASS/FAIL
+#   qnx-hvf gdb <prog> [gdb opts]  debug it in the guest: pdebug there, the
+#                                  SDP's ntoaarch64-gdb here
+#   qnx-hvf cmake <src> <build> [-D...]  configure and build a CMake project
+#                                  for the guest; its tests run through exec
+#   qnx-hvf ctest <dir> <build> [--coverage] [--hang N] [--inversions MS] [ctest opts]
+#                                  boot the image if needed, sharing the source
+#                                  and build directories, and run the project's
+#                                  tests in the guest from there; --coverage
+#                                  also writes coverage.xml (Cobertura) from the
+#                                  counters; --hang N sets QNX_HVF_HANG and
+#                                  --inversions MS QNX_HVF_INVERSIONS
+#   qnx-hvf ctest --target <user@host[:port]> <build> [opts]  the same on
+#                                  another QNX 8.0 aarch64 target reached over
+#                                  ssh (a board, QEMU on Linux), from copies
+#
+# A program that a signal ends in the guest leaves a core there; exec fetches
+# it and prints the backtrace, so a crashing test shows where it crashed.
+# With QNX_HVF_HANG=N, a program still running after N seconds is stopped,
+# and exec prints what each of its threads waits for (pidin's state, kernel
+# call and blocked-on columns, followed into the processes it waits on), the
+# source line each one waits at (cores from dumper), and the cycle the waits
+# form, if any. With QNX_HVF_INVERSIONS=MS, a program that ran to its end
+# fails if one of its threads waited MS milliseconds or more on a thread that
+# was ready to run at a lower priority while a thread of a priority between
+# the two ran (a priority inversion), from the kernel trace of its run.
+#
+# The QNX host tools (qcc, mkqnximage) run from SDP 8.0 for Linux in an
+# x86_64 container (Docker or Colima). The guest runs on the Mac's CPU under
+# HVF; only the image build goes through the container. On a Linux host with
+# SDP 8.0 for Linux installed, cmake, cc, exec, gdb and ctest --target use the
+# SDP there, without Docker; the guest commands need the Mac.
+#
+# Settings (environment):
+#   QNX_HVF_HOME   where the patched QEMU is built (default ~/.qnx-hvf)
+#   QNX_SDP        Docker volume or absolute host path holding SDP 8.0
+#                  (default: volume qnx800-sdp; on Linux, ~/qnx800)
+#   QNX_LICENSE    QNX license directory (default ~/.qnx)
+#   QNX_HVF_IMAGE  container image with the Linux side (default qnx-hvf-host,
+#                  built from docker/Dockerfile on first use)
+#   QNX_HVF_APT_MIRROR  Ubuntu mirror for that build, when the default archive
+#                  is slow or unreachable (http://kr.archive.ubuntu.com/ubuntu)
+#   QNX_HVF_SSH_KEY  public key root may log in with (default ~/.ssh/id_ed25519.pub
+#                  or id_rsa.pub when present)
+#   QNX_HVF_PORT   host port of the guest's ssh for cc/exec/gdb (default 2222)
+#   QNX_HVF_TARGET ssh destination for exec, ctest and gdb, when the QNX
+#                  system is not a guest on this Mac: user@host, with its ssh
+#                  port in QNX_HVF_PORT (default root@127.0.0.1, the guest)
+#   QNX_HVF_PASS_ENV  names of variables exec passes on to the guest program,
+#                  such as the ones a project's tests set through ctest
+#   QNX_HVF_GCOVR  extra gcovr options for ctest --coverage (e.g. --filter)
+#   QNX_HVF_HANG   seconds after which exec stops a program and reports where
+#                  its threads wait (unset: no limit)
+#   QNX_HVF_INVERSIONS  milliseconds of priority inversion that fail a program
+#                  that ran to its end (unset or 0: not checked); ctest
+#                  --inversions runs the tests one at a time, since each check
+#                  restarts the trace. A test's own ENVIRONMENT property can
+#                  set QNX_HVF_HANG or QNX_HVF_INVERSIONS for that test
+set -eu
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+home=${QNX_HVF_HOME:-$HOME/.qnx-hvf}
+qemu=$home/install/bin/qemu-system-aarch64
+native=; [ "$(uname -s)" = Linux ] && native=1   # the SDP's host tools run here
+if [ -n "$native" ]; then sdp=${QNX_SDP:-$HOME/qnx800}; else sdp=${QNX_SDP:-qnx800-sdp}; fi
+lic=${QNX_LICENSE:-$HOME/.qnx}
+cimage=${QNX_HVF_IMAGE:-qnx-hvf-host}
+gcov_dir=/tmp/qnx-hvf-gcov   # in the guest, for ctest --coverage
+target=${QNX_HVF_TARGET:-root@127.0.0.1}
+
+tilde() { printf '%s' "$*" | sed "s|$HOME|~|g"; }   # messages show the home directory as ~
+say() { printf '%s\n' "$(tilde "$*")"; }
+die() { printf 'qnx-hvf: %s\n' "$*" >&2; exit 1; }
+
+mac_only() { [ -z "$native" ] || die "the guest runs on an Apple Silicon Mac; from Linux, run the tests on a QNX 8.0 target: qnx-hvf ctest --target <user@host> <build dir>"; }
+
+container() { # run a command with the SDP's host tools (QNX_HVF_SDP: where the SDP is)
+	if [ -n "$native" ]; then
+		# On a Linux host the SDP is installed here, and the directories that
+		# the container mounts at their own paths are already there.
+		wd=.
+		while [ $# -gt 0 ]; do
+			case $1 in
+				-v) shift 2 ;;
+				-w) wd=$2; shift 2 ;;
+				-i|-t|-it) shift ;;
+				*) [ "$1" != "$cimage" ] || shift; break ;;
+			esac
+		done
+		(cd "$wd" && QNX_HVF_SDP=$sdp "$@")
+		return
+	fi
+	docker image inspect "$cimage" >/dev/null 2>&1 ||
+		docker build -q --platform linux/amd64 ${QNX_HVF_APT_MIRROR:+--build-arg APT_MIRROR="$QNX_HVF_APT_MIRROR"} \
+			-t "$cimage" "$here/docker" >/dev/null
+	docker run --rm --platform linux/amd64 -e QNX_HVF_SDP=/root/qnx800 -v "$sdp:/root/qnx800" -v "$lic:/root/.qnx" "$@"
+}
+
+cmd_setup() { # qnx-hvf setup [image dir]: each step that is missing, then a first ctest
+	mac_only
+	img=${1:-$HOME/qnx/vm/aarch64}
+	again="then run qnx-hvf setup again"
+	say "== 1/5 this Mac"
+	{ [ "$(uname -m)" = arm64 ] && [ "$(sysctl -n kern.hv_support 2>/dev/null)" = 1 ]; } ||
+		die "qnx-hvf needs an Apple Silicon Mac with Hypervisor.framework"
+	command -v ctest >/dev/null || die "no ctest on this Mac: brew install cmake, $again"
+	{ command -v python3 && command -v nc; } >/dev/null || die "no python3 or nc on this Mac: xcode-select --install, $again"
+	docker info >/dev/null 2>&1 || die "Docker is not running: start Docker Desktop or 'colima start', $again"
+	say "ok"
+	say "== 2/5 QEMU with the HVF patches"
+	if [ -x "$qemu" ]; then say "ok: $qemu"; else cmd_qemu --download; fi
+	say "== 3/5 QNX SDP 8.0 in $sdp, with its QEMU board support"
+	container "$cimage" sh -c 'test -f "$QNX_HVF_SDP/qnxsdp-env.sh"' ||
+		die "no SDP 8.0 in $sdp: install QNX SDP 8.0 for Linux there with your QNX Everywhere license (codelab: \"Get qnx-hvf and the SDP container\"), $again"
+	[ -d "$lic" ] || die "no QNX license in $(tilde "$lic"): activate QNX Everywhere with the SDP, $again"
+	container "$cimage" sh -c 'test -f "$QNX_HVF_SDP/target/qnx/aarch64le/boot/sys/startup-qemu-virt"' ||
+		die "the SDP has no QEMU board support: install com.qnx.qnx800.target.qemuvirt and com.qnx.qnx800.target.driver.virtio (codelab: \"Install the board packages\"), $again"
+	say "ok"
+	say "== 4/5 the QNX image in $img"
+	if [ -f "$img/output/ifs.bin" ]; then say "ok: already built"; else cmd_image "$img"; fi
+	say "== 5/5 a first ctest: examples/hang, whose test_reload hangs on purpose"
+	w=$home/first-test
+	rm -rf "${w:?}"; mkdir -p "$w"; cp -R "$here/examples/hang" "$w/src"
+	(cmd_cmake "$w/src" "$w/build") >"$w/cmake.txt" 2>&1 || { cat "$w/cmake.txt"; die "building examples/hang failed"; }
+	rc=0; (cmd_ctest "$img" "$w/build" --hang 5) || rc=$?
+	[ $rc -ne 0 ] || die "test_reload passed, but it is meant to hang: see $(tilde "$w/build")"
+	say ""
+	say "qnx-hvf: setup done. test_reload failed as it should: its threads wait in a cycle, drawn in"
+	say "  $w/build/test_reload.hang/report.html"
+	say "For your own CMake project:"
+	say "  qnx-hvf cmake <src> <build>"
+	say "  qnx-hvf ctest $img <build> --hang 30"
+}
+
+cmd_doctor() {
+	ok=1
+	check() { if eval "$2" >/dev/null 2>&1; then say "ok    $1"; else say "MISS  $1${3:+: $3}"; ok=0; fi; }
+	if [ -n "$native" ]; then
+		check "QNX SDP 8.0 in $sdp" '[ -f "$sdp/qnxsdp-env.sh" ]' "install SDP 8.0 for Linux there, or set QNX_SDP to it"
+		check "QNX license in $lic" '[ -d "$lic" ]' "activate QNX Everywhere with the SDP"
+		check "cmake, ninja and ctest" 'command -v cmake && command -v ninja && command -v ctest'
+		check "python3 and ssh" 'command -v python3 && command -v ssh'
+		[ $ok = 1 ] || exit 1
+		say "ready for cmake, cc, exec, gdb and ctest --target (the guest needs the Mac)"
+		return 0
+	fi
+	check "Apple Silicon (arm64)" '[ "$(uname -m)" = arm64 ]'
+	check "Hypervisor.framework available" '[ "$(sysctl -n kern.hv_support)" = 1 ]'
+	check "patched QEMU at $qemu" '[ -x "$qemu" ]' "run: qnx-hvf qemu --download (or qnx-hvf qemu to build it)"
+	check "swtpm (only for --tpm)" 'command -v swtpm' "brew install swtpm"
+	check "ctest (only for qnx-hvf ctest)" 'command -v ctest' "brew install cmake"
+	check "python3 and nc (only for --share and ctest)" 'command -v python3 && command -v nc' \
+		"xcode-select --install (or brew install python)"
+	check "Docker or Colima running" 'docker info' "start Docker Desktop or 'colima start'"
+	check "QNX SDP 8.0 in $sdp" 'container "$cimage" sh -c "test -f \"\$QNX_HVF_SDP/qnxsdp-env.sh\""' \
+		"install SDP 8.0 for Linux into that volume or path"
+	check "QNX license in $lic" '[ -d "$lic" ]' "activate QNX Everywhere with the SDP"
+	check "aarch64 QEMU board support in the SDP" \
+		'container "$cimage" sh -c "test -f \"\$QNX_HVF_SDP/target/qnx/aarch64le/boot/sys/startup-qemu-virt\""' \
+		"install com.qnx.qnx800.target.qemuvirt and com.qnx.qnx800.target.driver.virtio"
+	[ $ok = 1 ] && say "ready" || exit 1
+}
+
+# The prebuilt QEMU (qemu/package.sh) and its SHA-256; QNX_HVF_QEMU_URL overrides.
+qemu_url=${QNX_HVF_QEMU_URL:-https://github.com/zzunkie/qnx-hvf/releases/download/qemu-11.1.3-hvf/qemu-11.1.3-hvf-macos-arm64.tar.gz}
+qemu_sha256=5879a50de76d27791c48d4e53bbd8aeefdd3da42b27ee9ffded7bcc517c5484a
+
+cmd_qemu() { # qnx-hvf qemu [--download]
+	mac_only
+	mkdir -p "$home"
+	if [ "${1:-}" = --download ]; then
+		for lib in glib pixman libslirp; do
+			[ -d "/opt/homebrew/opt/$lib" ] || die "the prebuilt QEMU needs Homebrew's $lib: brew install glib pixman libslirp"
+		done
+		curl -fL -o "$home/qemu-hvf.tar.gz" "$qemu_url"
+		echo "$qemu_sha256  $home/qemu-hvf.tar.gz" | shasum -a 256 -c - >/dev/null || die "checksum mismatch for $qemu_url"
+		mkdir -p "$home/install"
+		tar -C "$home/install" --strip-components 1 -xzf "$home/qemu-hvf.tar.gz"
+		rm -f "$home/qemu-hvf.tar.gz"
+		"$qemu" --version | head -1
+	else
+		"$here/qemu/build.sh" "$home"
+	fi
+}
+
+cmd_image() {
+	mac_only
+	[ $# -ge 1 ] || die "usage: qnx-hvf image <dir> [mkqnximage options]"
+	img=$1; shift
+	mkdir -p "$img"; img=$(cd "$img" && pwd)
+	ident=none keymount=
+	for k in ${QNX_HVF_SSH_KEY:-} "$HOME/.ssh/id_ed25519.pub" "$HOME/.ssh/id_rsa.pub"; do
+		if [ -f "$k" ]; then ident=/ssh_ident.pub; keymount="-v $k:/ssh_ident.pub:ro"; break; fi
+	done
+	key=${keymount:+$k}
+	say "building a QNX 8.0 aarch64 QEMU image in $img (root ssh key: ${key:-none})"
+	# shellcheck disable=SC2086
+	container -v "$img:/img" $keymount "$cimage" bash -c '
+		source "$QNX_HVF_SDP/qnxsdp-env.sh" >/dev/null && cd /img &&
+		mkqnximage --type=qemu --arch=aarch64le --noprompt --ip=dhcp --ssh-ident='"$ident"' --data-size=512 "$@" --build \
+			> /tmp/mkqnximage.log 2>&1 || { tail -20 /tmp/mkqnximage.log; exit 1; }' sh "$@"
+	[ -f "$img/output/ifs.bin" ] || die "no output/ifs.bin in $img"
+	say "done: qnx-hvf run $img"
+}
+
+cmd_run() {
+	mac_only
+	[ $# -ge 1 ] || die "usage: qnx-hvf run <dir> [--share DIR]... [--tpm] [--smp N] [--mem SIZE] [--ssh-port P] [--timing]"
+	img=$(cd "$1" && pwd); shift
+	smp=4 mem=2G sport=2222 tpm= timing= shares=
+	while [ $# -gt 0 ]; do
+		case $1 in
+			--share) [ -d "$2" ] || die "--share: no such directory: $2"
+				shares="$shares $(cd "$2" && pwd)"; shift ;;
+			--tpm) tpm=1 ;;
+			--smp) smp=$2; shift ;;
+			--mem) mem=$2; shift ;;
+			--ssh-port) sport=$2; shift ;;
+			--timing) timing=1 ;;
+			*) die "unknown option $1" ;;
+		esac
+		shift
+	done
+	[ -x "$qemu" ] || die "no patched QEMU yet: qnx-hvf qemu"
+	[ -f "$img/output/ifs.bin" ] || die "not an image directory: $img (qnx-hvf image $img)"
+	work=$(mktemp -d /tmp/qnx-hvf.XXXXXX)
+	shares_file=/tmp/qnx-hvf-shares.$sport   # read by exec: what this guest mounts
+	trap 'kill ${spid:-} ${npid:-} ${mpid:-} 2>/dev/null || true; rm -rf "${work:?}"; rm -f "$shares_file"' EXIT INT TERM
+	tpmargs=
+	if [ -n "$tpm" ]; then
+		command -v swtpm >/dev/null || die "--tpm needs swtpm (brew install swtpm)"
+		mkdir -p "$img/tpm"
+		swtpm socket --tpm2 --tpmstate dir="$img/tpm" --ctrl type=unixio,path="$work/swtpm.sock" --log level=0 &
+		spid=$!
+		i=0; while [ ! -S "$work/swtpm.sock" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+		# The TPM's register window is the first device on the virt platform
+		# bus, at 0x0c000000. 16 KiB host pages rule out the PPI region.
+		tpmargs="-chardev socket,id=chrtpm,path=$work/swtpm.sock -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis-device,tpmdev=tpm0,ppi=off"
+	fi
+	netdev="user,id=net0,hostfwd=tcp:127.0.0.1:$sport-:22"
+	if [ -n "$shares" ]; then
+		# Shared directories: qnx-hvf-nfsd serves them on a free port of this
+		# Mac; the guest reaches it as 10.0.2.100, where QEMU hands each
+		# connection to the port mapper (111) or to NFS (2049) to nc, which
+		# connects it to that port. QNX's fs-nfs3 mounts each directory at
+		# its Mac path, so the guest sees the same paths as the Mac.
+		dirs=
+		for d in $shares; do # leave out directories inside another shared one
+			inside=; for o in $shares; do case $d in "$o"/*) inside=1 ;; esac; done
+			[ -z "$inside" ] && case " $dirs " in *" $d "*) ;; *) dirs="$dirs $d" ;; esac
+		done
+		# shellcheck disable=SC2086
+		"$here/bin/qnx-hvf-nfsd" --guest-addr 10.0.2.100 --nfs-port 2049 $dirs > "$work/nfsd.port" &
+		npid=$!
+		i=0; while [ ! -s "$work/nfsd.port" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+		nport=$(cat "$work/nfsd.port"); [ -n "$nport" ] || die "qnx-hvf-nfsd did not start"
+		netdev="$netdev,guestfwd=tcp:10.0.2.100:111-cmd:nc 127.0.0.1 $nport,guestfwd=tcp:10.0.2.100:2049-cmd:nc 127.0.0.1 $nport"
+		spec=; for d in $dirs; do spec="$spec 10.0.2.100:$d $d"; done
+		( # mount once the guest takes ssh logins
+			i=0; until "$0" ssh "$sport" true 2>/dev/null; do i=$((i+1)); [ $i -ge 90 ] && exit 1; sleep 2; done
+			if "$0" ssh "$sport" "fs-nfs3 -t$spec" >/dev/null 2>&1; then
+				echo $dirs | tr ' ' ':' > "$shares_file"
+				printf '\r\nqnx-hvf: shared with the guest at the same paths:%s\r\n' "$(tilde "$dirs")" >&2
+			else
+				printf '\r\nqnx-hvf: fs-nfs3 could not mount%s in the guest\r\n' "$(tilde "$dirs")" >&2
+			fi
+		) &
+		mpid=$!
+	fi
+	if [ -n "$timing" ]; then
+		# For timing work: wake vCPUs from WFI without host timer latency,
+		# at up to 200 us of host CPU per guest timer.
+		export QEMU_HVF_LATENCY_QOS=1 QEMU_HVF_WFI_SPIN_US=200
+	fi
+	say "QNX console below; quit with Ctrl-a x. ssh: qnx-hvf ssh $sport"
+	# kernel-irqchip=off: QEMU's own GICv3 (with Apple's in-kernel GIC the boot
+	# does not get past the GIC setup). virtio-rng: io-sock needs entropy.
+	# shellcheck disable=SC2086
+	"$qemu" -M virt,gic-version=3 -accel hvf,kernel-irqchip=off -cpu host -smp "$smp" -m "$mem" \
+		-display none -no-reboot -serial mon:stdio \
+		-kernel "$img/output/ifs.bin" \
+		-drive file="$img/output/disk-qemu",format=raw,if=none,id=drv0 -device virtio-blk-device,drive=drv0 \
+		-netdev "$netdev" -device virtio-net-device,netdev=net0 \
+		-object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-device,rng=rng0 \
+		$tpmargs
+}
+
+ssh_opts() { # options for ssh and scp to the guest
+	# One shared connection per guest: ctest -j starts many exec at once, and
+	# the guest's sshd drops logins that arrive together.
+	# BatchMode: a key the guest does not take fails at once instead of
+	# asking for a password on the terminal (the console, during run --share).
+	printf '%s' "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o BatchMode=yes"
+	printf '%s' " -o ControlMaster=auto -o ControlPath=/tmp/qnx-hvf-%C -o ControlPersist=30"
+	[ -n "${QNX_HVF_SSH_KEY:-}" ] && printf ' -i %s' "${QNX_HVF_SSH_KEY%.pub}"
+	return 0
+}
+
+cmd_cc() { # qnx-hvf cc <out> <src.c...> [qcc options]: sources under the current directory
+	[ $# -ge 2 ] || die "usage: qnx-hvf cc <out> <src.c...> [qcc options]"
+	out=$1; shift
+	container -v "$PWD:$PWD" -w "$PWD" "$cimage" bash -c '
+		source "$QNX_HVF_SDP/qnxsdp-env.sh" >/dev/null && out=$1 && shift &&
+		qcc -Vgcc_ntoaarch64le -g -O0 -o "$out" "$@"' sh "$out" "$@"
+	say "built $out for aarch64le QNX 8.0"
+}
+
+cmd_exec() { # qnx-hvf exec <prog> [args...]
+	[ $# -ge 1 ] || die "usage: qnx-hvf exec <prog> [args...]"
+	prog=$1; shift
+	port=${QNX_HVF_PORT:-2222}
+	# A program under a directory the guest mounts (run --share; ctest does
+	# it for the source and build directories) runs where it is, in the
+	# current directory when that is shared too. Others are copied.
+	abs=$(cd "$(dirname "$prog")" && pwd)/$(basename "$prog")
+	shared= here_shared=
+	for d in $(printf '%s' "${QNX_HVF_SHARED:-$(cat "/tmp/qnx-hvf-shares.$port" 2>/dev/null)}" | tr ':' ' '); do
+		case $abs in "$d"/*) shared=1 ;; esac
+		case $PWD/ in "$d"/*) here_shared=1 ;; esac
+	done
+	if [ -n "$shared" ]; then
+		remote=$abs pre=${here_shared:+"cd '$PWD' &&"} post=
+	else
+		# A fresh name each time: QNX refuses to overwrite a program file that
+		# a process may still have mapped. The copy is removed after the run.
+		remote=/tmp/qnx-hvf.$$.$(basename "$prog") pre= post="rm -f $remote;"
+		n=0
+		# shellcheck disable=SC2046
+		until scp -q -P "$port" $(ssh_opts) "$prog" "$target":"$remote"; do
+			ssh -p "$port" $(ssh_opts) "$target" "rm -f $remote" 2>/dev/null || true
+			n=$((n + 1)); [ $n -ge 3 ] && die "cannot copy to the guest; is it running (qnx-hvf run)?"; sleep 1
+		done
+	fi
+	# Variables named in QNX_HVF_PASS_ENV go along when they are set: ctest
+	# sets a test's own variables here, on the Mac.
+	envs=
+	for v in ${QNX_HVF_PASS_ENV:-}; do
+		case $v in ''|[0-9]*|*[!A-Za-z0-9_]*) continue ;; esac
+		eval "[ -n \"\${$v+x}\" ]" || continue
+		eval "val=\$$v"
+		envs="$envs $v='$(printf '%s' "$val" | sed "s/'/'\\\\''/g")'"
+	done
+	# For qnx-hvf ctest --coverage without a shared build directory: a program
+	# built with --coverage writes its .gcda files under this directory in the
+	# guest, at their build paths. With one, they go straight into it.
+	[ -n "${QNX_HVF_GCOV:-}" ] && [ -z "$shared" ] && envs="$envs GCOV_PREFIX=$gcov_dir"
+	rc=0
+	hang=${QNX_HVF_HANG:-}
+	case $hang in *[!0-9]*|0) hang= ;; esac
+	inv=${QNX_HVF_INVERSIONS:-}
+	case $inv in *[!0-9]*|0) inv= ;; esac
+	[ -z "$inv" ] || export QNX_HVF_TRACE_WIDE=1
+	if [ -z "$hang" ] && [ -z "$inv" ]; then
+		# shellcheck disable=SC2046
+		ssh -p "$port" $(ssh_opts) "$target" "$pre $envs '$remote' $*; rc=\$?; $post exit \$rc" || rc=$?
+	else
+		# The program writes its pid in the guest before it starts, so that
+		# hang_report can find its threads if it is still running after
+		# QNX_HVF_HANG seconds.
+		pidf=/tmp/qnx-hvf-pid.$$.$(basename "$prog")
+		# A kernel trace of thread states and messages runs meanwhile, so that
+		# the report can name the thread that received each message (ctest
+		# --hang keeps one running for all its tests).
+		tracer=
+		# shellcheck disable=SC2046
+		[ -n "${QNX_HVF_HANG_TRACE:-}" ] || { python3 "$here/bin/qnx-hvf-hang" trace start "$port" $(ssh_opts); tracer=1; }
+		# When hang_report kills the program, the shell that waits for it says
+		# so: QNX's sh writes "Killed" where the program's stderr goes, bash
+		# (root's shell on some boards) "line 1: <pid> kill ..." to its own.
+		# The program runs in a subshell with its stderr on fd 3, and both
+		# shells have /dev/null as stderr while they wait.
+		# shellcheck disable=SC2046
+		ssh -p "$port" $(ssh_opts) "$target" "$pre { ( $envs sh -c 'echo \$\$ > $pidf; exec \"\$0\" \"\$@\"' '$remote' $* 2>&3 ); } 3>&2 2>/dev/null;
+			rc=\$?; $post ${inv:+:} rm -f $pidf; exit \$rc" < /dev/null &
+		sp=$! t=0 hung=
+		while kill -0 "$sp" 2>/dev/null; do
+			[ -n "$hang" ] && [ $t -ge $((hang * 10)) ] && { hung=1; hang_report "$prog" "$pidf" "$hang"; break; }
+			sleep 0.1; t=$((t + 1))
+		done
+		wait "$sp" || rc=$?
+		if [ -n "$inv" ] && [ -z "$hung" ]; then
+			inversion_check "$prog" "$pidf" "$inv" || { [ "$rc" -ne 0 ] || rc=1; }
+		fi
+		# shellcheck disable=SC2046
+		[ -z "$tracer" ] || python3 "$here/bin/qnx-hvf-hang" trace stop "$port" $(ssh_opts)
+		[ -n "$hung" ] && exit 124
+	fi
+	# 128 + signal number: the guest's dumper wrote a core (255 is ssh's own error).
+	if [ "$rc" -gt 128 ] && [ "$rc" -lt 255 ]; then backtrace "$prog" "$remote"; fi
+	exit "$rc"
+}
+
+inversion_check() { # <local prog> <pid file in the guest> <ms>: 1 if a priority inversion held it that long
+	dir=$(cd "$(dirname "$1")" && pwd); name=$(basename "$1")
+	out=$dir/$name.inversions
+	rm -rf "${out:?}"; mkdir -p "$out"
+	# shellcheck disable=SC2046
+	pid=$(ssh -p "$port" $(ssh_opts) "$target" "cat $2 2>/dev/null; rm -f $2")
+	case $pid in ''|*[!0-9]*) return 0 ;; esac
+	# The trace of the run, with each thread's priority (wide mode), and a new
+	# one for the next program.
+	# shellcheck disable=SC2046
+	python3 "$here/bin/qnx-hvf-hang" save "$port" "$out" $(ssh_opts) >&2
+	[ -f "$out/trace.kev" ] || { say "qnx-hvf: no kernel trace of $name to check" >&2; return 0; }
+	container -v "$out:$out" -w "$out" "$cimage" bash -c 'source "$QNX_HVF_SDP/qnxsdp-env.sh" >/dev/null &&
+		traceprinter -f trace.kev | grep -E " THREAD | COMM " > trace.txt; true' >&2 || true
+	python3 "$here/bin/qnx-hvf-hang" inversions "$out" "$pid" "$3" >&2 && return 0
+	say "qnx-hvf: $name ran to its end, but a priority inversion held it $3 ms or more (report.html and trace in $out)" >&2
+	return 1
+}
+
+hang_report() { # <local prog> <pid file in the guest> <seconds>: where the program's threads wait
+	dir=$(cd "$(dirname "$1")" && pwd); name=$(basename "$1")
+	out=$dir/$name.hang
+	rm -rf "${out:?}"; mkdir -p "$out"
+	# shellcheck disable=SC2046
+	python3 "$here/bin/qnx-hvf-hang" collect "$port" "$2" "$out" $(ssh_opts) >&2 || return 0
+	# qnx-hvf-bt.py finds each thread's frames in the program's sources, by
+	# frame records where gdb cannot unwind the libraries. Another target's
+	# libc can be a build other than the SDP's, so gdb loads none of the SDP's
+	# libraries for it rather than unwind with the wrong ones.
+	sysroot=; [ -z "${QNX_HVF_TARGET:-}" ] || sysroot=/nonexistent
+	container -v "$dir:$dir" -v "$here:$here:ro" -w "$dir" "$cimage" bash -c '
+		source "$QNX_HVF_SDP/qnxsdp-env.sh" >/dev/null && name=$1 &&
+		for c in "$name.hang"/*.core; do
+			[ -f "$c" ] && ntoaarch64-gdb -batch -nx -x "$3" ${2:+-ex "set sysroot $2"} \
+				-ex "thread apply all bt" -ex qnx-hvf-bt "$name" "$c" > "$c.bt" 2>/dev/null
+		done
+		t="$name.hang/trace.kev"
+		[ -f "$t" ] && traceprinter -f "$t" | grep -E "THRUNNING|THREADY|COMM" > "${t%.kev}.txt"; true' sh "$name" "$sysroot" "$here/bin/qnx-hvf-bt.py" >&2 || true
+	python3 "$here/bin/qnx-hvf-hang" report "$out" "$3" >&2
+	say "qnx-hvf: report.html, thread table and cores in $out" >&2
+}
+
+backtrace() { # <local prog> <path it ran under in the guest>: print the core's backtrace
+	core=/data/var/dumper/$(basename "$2").core
+	dir=$(cd "$(dirname "$1")" && pwd); name=$(basename "$1")
+	n=0
+	# shellcheck disable=SC2046
+	until scp -q -P "$port" $(ssh_opts) "$target":"$core" "$dir/$name.core" 2>/dev/null; do
+		n=$((n + 1)); [ $n -ge 5 ] && { say "qnx-hvf: no core for $name in the guest" >&2; return 0; }; sleep 1
+	done
+	# shellcheck disable=SC2046
+	ssh -p "$port" $(ssh_opts) "$target" "rm -f $core" || true
+	say "qnx-hvf: $name crashed; backtrace from its core ($1.core):" >&2
+	container -v "$dir:$dir" -w "$dir" "$cimage" bash -c '
+		source "$QNX_HVF_SDP/qnxsdp-env.sh" >/dev/null &&
+		ntoaarch64-gdb -batch -nx -ex bt "$1" "$1.core" 2>/dev/null | grep "^#" | uniq' sh "$name" >&2 || true
+}
+
+# Boot the image if no guest answers on $port, sharing the directories given
+# after it, and stop that guest (only that one) with stop_guest afterwards.
+runner=
+stop_guest() { [ -n "$runner" ] && pkill -P "$runner" 2>/dev/null; runner=; return 0; }
+start_guest() {
+	"$0" ssh "$port" true 2>/dev/null && return 0
+	img=$1; shift
+	share=; for d in "$@"; do share="$share --share $d"; done
+	# shellcheck disable=SC2086
+	"$0" run "$img" --ssh-port "$port" $share < /dev/null > "$img/qnx-hvf-test-console.txt" 2>&1 &
+	runner=$!
+	set -- "$img"
+	i=0; until "$0" ssh "$port" true 2>/dev/null; do
+		kill -0 "$runner" 2>/dev/null || die "the guest stopped (console: $1/qnx-hvf-test-console.txt)"
+		i=$((i + 1)); [ $i -ge 90 ] && { stop_guest; die "no ssh login to the guest after 3 minutes (console: $1/qnx-hvf-test-console.txt; was the image built with your key?)"; }; sleep 2
+	done
+}
+
+cmd_test() { # qnx-hvf test <image dir> <src.c...> [-- args...]
+	[ $# -ge 2 ] || die "usage: qnx-hvf test <image dir> <src.c...> [-- args...]"
+	mac_only
+	img=$(cd "$1" && pwd); shift
+	srcs=
+	while [ $# -gt 0 ] && [ "$1" != -- ]; do srcs="$srcs $1"; shift; done
+	[ "${1:-}" = -- ] && shift
+	port=${QNX_HVF_PORT:-2222}
+	bin=qnx-hvf-test.$$
+	start_guest "$img"
+	rc=0
+	# shellcheck disable=SC2086
+	"$0" cc "$bin" $srcs >/dev/null && QNX_HVF_PORT=$port "$0" exec "./$bin" "$@" < /dev/null || rc=$?
+	rm -f "$bin"
+	stop_guest
+	if [ $rc = 0 ]; then say "PASS$srcs on QNX 8.0 aarch64 under HVF"; else say "FAIL$srcs (exit $rc)"; fi
+	return $rc
+}
+
+cmd_cmake() { # qnx-hvf cmake <source dir> <build dir> [cmake options...]
+	[ $# -ge 2 ] || die "usage: qnx-hvf cmake <source dir> <build dir> [cmake options...]"
+	src=$(cd "$1" && pwd); mkdir -p "$2"; build=$(cd "$2" && pwd); shift 2
+	# The container sees both directories at their Mac paths, so the test
+	# files CMake writes name programs and the emulator (qnx-hvf exec) by
+	# paths that ctest on the Mac can run.
+	container -v "$src:$src" -v "$build:$build" -v "$here:$here:ro" "$cimage" bash -c '
+		source "$QNX_HVF_SDP/qnxsdp-env.sh" >/dev/null && src=$1 build=$2 here=$3 && shift 3 &&
+		cmake -S "$src" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+			-DCMAKE_TOOLCHAIN_FILE="$here/cmake/qnx-aarch64le.cmake" -DQNX_HVF="$here/bin/qnx-hvf" "$@" &&
+		cmake --build "$build"' sh "$src" "$build" "$here" "$@"
+	say "built $build for aarch64le QNX 8.0; run its tests with: qnx-hvf ctest <image dir> $build"
+}
+
+cmd_ctest() { # qnx-hvf ctest <image dir>|--target <user@host[:port]> <build dir> [--coverage] [--hang N] [ctest options...]
+	u="usage: qnx-hvf ctest <image dir>|--target <user@host[:port]> <build dir> [--coverage] [--hang N] [--inversions MS] [ctest options...]"
+	[ $# -ge 2 ] || die "$u"
+	command -v ctest >/dev/null || die "ctest not found on this Mac: brew install cmake"
+	if [ "$1" = --target ]; then
+		# Another QNX target: nothing to boot, and the tests run from copies.
+		[ $# -ge 3 ] || die "$u"
+		case $2 in
+			*:*) target=${2%:*}; QNX_HVF_PORT=${2##*:} ;;
+			*) target=$2; QNX_HVF_PORT=22 ;;
+		esac
+		export QNX_HVF_TARGET="$target" QNX_HVF_PORT
+		img= build=$(cd "$3" && pwd); shift 3
+	else
+		mac_only
+		img=$(cd "$1" && pwd); build=$(cd "$2" && pwd); shift 2
+	fi
+	cov=; n=$#
+	while [ $n -gt 0 ]; do
+		a=$1; shift; n=$((n - 1))
+		case $a in
+			--coverage) cov=1 ;;
+			--hang) [ $n -gt 0 ] || die "--hang needs a number of seconds"; export QNX_HVF_HANG="$1"; shift; n=$((n - 1)) ;;
+			--inversions) [ $n -gt 0 ] || die "--inversions needs a number of milliseconds"
+				export QNX_HVF_INVERSIONS="$1" QNX_HVF_TRACE_WIDE=1; shift; n=$((n - 1)) ;;
+			*) set -- "$@" "$a" ;;
+		esac
+	done
+	if [ -n "${QNX_HVF_INVERSIONS:-}" ]; then
+		# Each check saves the trace of its test and starts a new one, so
+		# the tests run one at a time: drop ctest's -j and --parallel.
+		unset CTEST_PARALLEL_LEVEL
+		n=$# skip= dropped=
+		while [ $n -gt 0 ]; do
+			a=$1; shift; n=$((n - 1))
+			if [ -n "$skip" ]; then skip=; continue; fi
+			case $a in
+				-j|--parallel) dropped=1; case ${1:-} in [0-9]*) [ $n -gt 0 ] && skip=1 ;; esac ;;
+				-j[0-9]*|--parallel=*) dropped=1 ;;
+				*) set -- "$@" "$a" ;;
+			esac
+		done
+		[ -z "$dropped" ] || say "qnx-hvf: with --inversions the tests run one at a time"
+	fi
+	port=${QNX_HVF_PORT:-2222}
+	src=$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$build/CMakeCache.txt")
+	[ -d "$src" ] || die "no CMake build directory: $build (qnx-hvf cmake <src> $build)"
+	[ -z "$img" ] || start_guest "$img" "$src" "$build"
+	# The tests run from the shared build directory when the guest mounts it
+	# (a guest started here does; one already running does with run --share).
+	i=0; shared=
+	# shellcheck disable=SC2046
+	until ssh -p "$port" $(ssh_opts) "$target" "test -d '$build'" 2>/dev/null && shared=1; do
+		[ -z "$runner" ] || [ $i -ge 20 ] && break; i=$((i + 1)); sleep 0.5
+	done
+	if [ -n "$shared" ]; then
+		export QNX_HVF_SHARED="$src:$build"
+		say "qnx-hvf: the guest runs the tests from $build (shared, no copies)"
+	fi
+	# shellcheck disable=SC2046
+	ssh -p "$port" $(ssh_opts) "$target" "rm -rf $gcov_dir"   # also opens the shared connection
+	if [ -n "$cov" ]; then
+		find "$build" -name '*.gcda' -delete
+		export QNX_HVF_GCOV=1
+	fi
+	rc=0
+	case ${QNX_HVF_HANG:-}${QNX_HVF_INVERSIONS:-} in
+		''|*[!0-9]*|0) ;;
+		# shellcheck disable=SC2046
+		*) python3 "$here/bin/qnx-hvf-hang" trace start "$port" $(ssh_opts); export QNX_HVF_HANG_TRACE=1 ;;
+	esac
+	QNX_HVF_PORT=$port ctest --test-dir "$build" --output-on-failure "$@" < /dev/null || rc=$?
+	# shellcheck disable=SC2046
+	[ -z "${QNX_HVF_HANG_TRACE:-}" ] || python3 "$here/bin/qnx-hvf-hang" trace stop "$port" $(ssh_opts)
+	if [ -n "$cov" ]; then
+		# Without a shared build directory, bring the counters home, next to
+		# the objects (only files under the build directory). Then let gcovr
+		# read them with the SDP's gcov. The objects of CMake's compiler
+		# checks never run, so they are left out.
+		# shellcheck disable=SC2046
+		[ -n "$shared" ] || ssh -p "$port" $(ssh_opts) "$target" "cd $gcov_dir && tar cf - ." |
+			tar -xf - -C / --include "./${build#/}/*"
+		# shellcheck disable=SC2086
+		container -v "$src:$src:ro" -v "$build:$build" "$cimage" bash -c '
+			source "$QNX_HVF_SDP/qnxsdp-env.sh" >/dev/null && src=$1 build=$2 && shift 2 &&
+			cd "$build" && rm -rf coverage && mkdir coverage &&
+			find CMakeFiles -path "CMakeFiles/[0-9]*" -name "*.gcno" -delete &&
+			gcovr --gcov-executable ntoaarch64-gcov -r "$src" --object-directory "$build" --xml coverage.xml \
+				--html-details coverage/index.html --txt coverage.txt --print-summary "$@" |
+			tail -2' sh "$src" "$build" ${QNX_HVF_GCOVR:-} || rc=1
+		say "coverage: $build/coverage.xml (Cobertura), coverage.txt, coverage/index.html"
+	fi
+	stop_guest
+	return $rc
+}
+
+cmd_gdb() { # qnx-hvf gdb <prog> [gdb options...]
+	[ $# -ge 1 ] || die "usage: qnx-hvf gdb <prog> [gdb options...]"
+	prog=$1; shift
+	[ -f "$prog" ] || die "no such program: $prog"
+	port=${QNX_HVF_PORT:-2222}
+	dir=$(cd "$(dirname "$prog")" && pwd); name=$(basename "$prog")
+	# pdebug, QNX's debug agent, listens in the guest; an ssh tunnel brings
+	# it to a free port on this Mac, where the container's gdb reaches it.
+	# shellcheck disable=SC2046
+	ssh -p "$port" $(ssh_opts) "$target" 'slay -Q pdebug >/dev/null 2>&1; pdebug 8000 >/dev/null 2>&1 &' ||
+		die "cannot reach the guest; is it running (qnx-hvf run)?"
+	lport=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+	# shellcheck disable=SC2046
+	ssh -p "$port" $(ssh_opts) -N -L "$lport:127.0.0.1:8000" "$target" &
+	tunnel=$!
+	trap 'kill $tunnel 2>/dev/null' EXIT INT TERM
+	sleep 1
+	tty=-i; [ -t 0 ] && tty=-it
+	lhost=host.docker.internal; [ -z "$native" ] || lhost=127.0.0.1
+	container $tty -v "$dir:$dir" -w "$dir" "$cimage" bash -c '
+		source "$QNX_HVF_SDP/qnxsdp-env.sh" >/dev/null && lport=$1 && name=$2 && shift 2 &&
+		ntoaarch64-gdb -q -ex "target qnx $lport" -ex "upload $name /tmp/$name" \
+			-ex "file $name" -ex "set nto-executable /tmp/$name" "$@"' sh "$lhost:$lport" "$name" "$@"
+}
+
+cmd_ssh() { # qnx-hvf ssh [port] [command...]
+	port=2222
+	case ${1:-} in [0-9]*) port=$1; shift ;; esac
+	exec ssh -p "$port" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+		${QNX_HVF_SSH_KEY:+-i "${QNX_HVF_SSH_KEY%.pub}"} root@127.0.0.1 "$@"
+}
+
+[ $# -ge 1 ] || { sed -n '2,/^# The QNX host tools/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2; }
+c=$1; shift
+case $c in
+	setup|doctor|qemu|image|run|ssh|cc|exec|test|cmake|ctest|gdb) "cmd_$c" "$@" ;;
+	*) die "unknown command $c (setup, doctor, qemu, image, run, ssh, cc, exec, test, cmake, ctest, gdb)" ;;
+esac

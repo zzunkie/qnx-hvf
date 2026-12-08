@@ -1,0 +1,88 @@
+------------------------------------------------------------------------------
+                           GCC Code Coverage Report
+Directory: <work>/cmocka
+------------------------------------------------------------------------------
+File                                       Lines    Exec  Cover   Missing
+------------------------------------------------------------------------------
+example/assert_macro.c                        29      23    79%   23,35,42,53,62,72
+example/assert_macro_test.c                   23      23   100%   
+example/assert_module.c                        7       5    71%   68,87
+example/assert_module_test.c                  10      10   100%   
+example/calculator.c                          86      83    96%   290-292
+example/calculator_test.c                    146     146   100%   
+example/expect_check_data_advanced.c         130     120    92%   179,262,265,268,274,279-280,338,410,437
+example/expect_check_data_example.c          109     108    99%   370
+example/output_override_test.c                31      31   100%   
+example/set_errno.c                           19      19   100%   
+example/set_parameters.c                      33      33   100%   
+example/simple_test.c                          5       5   100%   
+include/cmocka_private.h                       8       8   100%   
+src/cmocka.c                                1964    1734    88%   159,519,523-524,526,529-531,533,550,559,619,676,881,998,1172,1192,1202,1221,1226,1229-1230,1236-1237,1250,1260,1269,1273,1309,1496,1641,1770,1773-1774,1776-1777,1779-1780,1783-1784,1787-1788,1790,1792-1793,1795,1797,1933,1938,2041,2045,2092-2093,2138-2139,2188-2192,2195,2249,2253,2289,2292-2294,2320,2322-2323,2330,2336,2339,2341-2342,2344-2345,2347-2350,2524,2533,2545,2550,3063,3065,3106,3110,3115,3158,3161,3163-3165,3193,3196,3198-3199,3213,3222-3227,3238,3246,3251,3259,3441,3449,3516,3658,3661,3663,3697,3738,3742,3748-3750,3804,3914,3924,3933,3942,4010-4012,4014,4027,4043,4049-4053,4078,4091,4123-4124,4126,4128-4129,4131-4135,4142-4143,4145,4147-4148,4150-4152,4154-4155,4167-4168,4170,4182,4201,4217,4266,4301-4304,4335,4337,4347,4349,4370-4372,4383,4388,4397,4453,4455-4456,4459-4464,4466,4469-4474,4476,4479,4525,4544,4649,4675,4845-4846,4851-4852,4869,4874,4886,4891,4916-4918,4925,5148-5149,5181,5198-5199,5278-5279,5281,5283-5284,5319-5322,5324
+tests/test_alloc.c                            48      48   100%   
+tests/test_assert_double_float.c              17      17   100%   
+tests/test_assert_double_float_fail.c         11      11   100%   
+tests/test_assert_false.c                      7       7   100%   
+tests/test_assert_false_fail.c                 6       6   100%   
+tests/test_assert_funcptr.c                   40      37    92%   14,18,21
+tests/test_assert_macros.c                     9       9   100%   
+tests/test_assert_macros_fail.c                8       6    75%   29-30
+tests/test_assert_memory.c                     6       6   100%   
+tests/test_assert_memory_fail.c                5       5   100%   
+tests/test_assert_ptr.c                       18      18   100%   
+tests/test_assert_ptr_fail.c                  14      14   100%   
+tests/test_assert_ptr_msg.c                   18      18   100%   
+tests/test_assert_ptr_msg_fail.c              14      14   100%   
+tests/test_assert_range.c                     48      48   100%   
+tests/test_assert_range_fail.c                27      27   100%   
+tests/test_assert_set.c                       64      64   100%   
+tests/test_assert_set_fail.c                  24      24   100%   
+tests/test_assert_true.c                       7       7   100%   
+tests/test_assert_true_fail.c                  6       6   100%   
+tests/test_assert_u_int.c                     24      24   100%   
+tests/test_assert_u_int_fail.c                21      11    52%   10-12,19-21,28-29,36-37
+tests/test_basics.c                           18      18   100%   
+tests/test_buffer.c                            9       9   100%   
+tests/test_double_macros.c                    17      17   100%   
+tests/test_exception_handler.c                11      11   100%   
+tests/test_expect_check.c                    202     202   100%   
+tests/test_expect_check_fail.c                18      18   100%   
+tests/test_expect_check_new_api.c            104     104   100%   
+tests/test_expect_check_new_api_fail.c        55      51    92%   113,132,151,172
+tests/test_expect_check_old_api.c             66      66   100%   
+tests/test_expect_check_old_api_fail.c        34      33    97%   90
+tests/test_expect_in_range.c                 103     103   100%   
+tests/test_expect_u_int_in_set.c              27      27   100%   
+tests/test_expect_u_int_not_in_set.c          19      19   100%   
+tests/test_expect_value.c                     80      80   100%   
+tests/test_fixtures.c                         39      38    97%   32
+tests/test_float_macros.c                     17      17   100%   
+tests/test_group_fixtures.c                   22      22   100%   
+tests/test_group_setup_assert.c               10       5    50%   12,15,18,21,24
+tests/test_group_setup_fail.c                  9       5    55%   12,15,18,21
+tests/test_groups.c                           22      22   100%   
+tests/test_has_mock.c                         46      45    97%   25
+tests/test_log.c                               8       8   100%   
+tests/test_mock_exit.c                         7       7   100%   
+tests/test_ordering.c                         61      61   100%   
+tests/test_ordering_fail.c                    42      41    97%   58
+tests/test_returns.c                         150     150   100%   
+tests/test_returns_fail.c                     37      37   100%   
+tests/test_set_errno.c                        43      43   100%   
+tests/test_set_errno_fail.c                   25      25   100%   
+tests/test_set_parameter.c                   179     179   100%   
+tests/test_set_parameter_fail.c               42      42   100%   
+tests/test_setup_fail.c                       22      19    86%   12,14,22
+tests/test_skip.c                              5       5   100%   
+tests/test_skip_filter.c                      12       8    66%   28,32,35,39
+tests/test_skip_filter_env.c                  10       6    60%   15,19,22,26
+tests/test_stop.c                             12      10    83%   24,26
+tests/test_stop_fail.c                        32      26    81%   24,26,34,36,44,46
+tests/test_string.c                           12      12   100%   
+tests/test_string_fail.c                       7       7   100%   
+tests/test_strmatch.c                         35      35   100%   
+tests/test_strreplace.c                       66      66   100%   
+tests/test_tap14.c                            20      16    80%   57,62,86-87
+tests/test_wildcard.c                         12      10    83%   33,37
+------------------------------------------------------------------------------
+TOTAL                                       4809    4500    93%
+------------------------------------------------------------------------------

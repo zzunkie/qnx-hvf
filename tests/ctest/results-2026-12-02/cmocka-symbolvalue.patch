@@ -1,0 +1,17 @@
+diff --git a/src/cmocka.c b/src/cmocka.c
+index 1ff0a20..8f52fee 100644
+--- a/src/cmocka.c
++++ b/src/cmocka.c
+@@ -213,9 +213,11 @@ typedef bool (*EqualityFunction)(const void *left, const void *right);
+ 
+ /* Value of a symbol and the place it was declared. */
+ typedef struct SymbolValue {
++    /* First, like in the other event structs: check_for_leftover_values()
++     * reads every list node as a SourceLocation. */
++    SourceLocation location;
+     /* The name will be used to implement some kind of type safety. */
+     const char *name;
+-    SourceLocation location;
+     CMockaValueData value;
+ } SymbolValue;
+ 

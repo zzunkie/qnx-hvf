@@ -1,0 +1,1460 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="QNX-q++"
+	tests="90"
+	failures="0"
+	disabled="0"
+	skipped="0"
+	hostname="b9ab7d8aef48"
+	time="17"
+	timestamp="2026-12-02T01:22:06"
+	>
+	<testcase name="test_alloc" classname="test_alloc" time="0.0252628" status="run">
+		<properties/>
+		<system-out>[==========] alloc_tests: Running 4 test(s).
+[ RUN      ] torture_test_calloc
+[       OK ] torture_test_calloc
+[ RUN      ] torture_test_malloc
+[       OK ] torture_test_malloc
+[ RUN      ] torture_test_realloc
+[       OK ] torture_test_realloc
+[ RUN      ] torture_test_realloc_set0
+[       OK ] torture_test_realloc_set0
+[==========] alloc_tests: 4 test(s) run.
+[  PASSED  ] 4 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_buffer" classname="test_buffer" time="0.0249475" status="run">
+		<properties/>
+		<system-out>[==========] buffer_tests: Running 1 test(s).
+[ RUN      ] test_all_zero
+[       OK ] test_all_zero
+[==========] buffer_tests: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_expect_check" classname="test_expect_check" time="0.0246816" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 30 test(s).
+[ RUN      ] test_expect_check
+[       OK ] test_expect_check
+[ RUN      ] test_expect_check_count
+[       OK ] test_expect_check_count
+[ RUN      ] test_expect_check_count_always
+[       OK ] test_expect_check_count_always
+[ RUN      ] test_expect_check_count_maybe_1
+[       OK ] test_expect_check_count_maybe_1
+[ RUN      ] test_expect_check_count_maybe_2
+[       OK ] test_expect_check_count_maybe_2
+[ RUN      ] test_expect_string
+[       OK ] test_expect_string
+[ RUN      ] test_expect_string_count_always
+[       OK ] test_expect_string_count_always
+[ RUN      ] test_expect_string_count_maybe_1
+[       OK ] test_expect_string_count_maybe_1
+[ RUN      ] test_expect_string_count_maybe_2
+[       OK ] test_expect_string_count_maybe_2
+[ RUN      ] test_expect_int_value
+[       OK ] test_expect_int_value
+[ RUN      ] test_expect_int_value_count
+[       OK ] test_expect_int_value_count
+[ RUN      ] test_expect_int_value_count_always
+[       OK ] test_expect_int_value_count_a...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_expect_check_old_api" classname="test_expect_check_old_api" time="0.0261888" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 10 test(s).
+[ RUN      ] test_expect_check_old_api_integer
+[       OK ] test_expect_check_old_api_integer
+[ RUN      ] test_expect_check_old_api_integer_nonzero
+[       OK ] test_expect_check_old_api_integer_nonzero
+[ RUN      ] test_expect_check_old_api_count
+[       OK ] test_expect_check_old_api_count
+[ RUN      ] test_expect_check_old_api_count_multiple_values
+[       OK ] test_expect_check_old_api_count_multiple_values
+[ RUN      ] test_expect_check_old_api_range
+[       OK ] test_expect_check_old_api_range
+[ RUN      ] test_expect_check_old_api_range_edge_min
+[       OK ] test_expect_check_old_api_range_edge_min
+[ RUN      ] test_expect_check_old_api_range_edge_max
+[       OK ] test_expect_check_old_api_range_edge_max
+[ RUN      ] test_expect_check_old_api_pointer
+[       OK ] test_expect_check_old_api_pointer
+[ RUN      ] test_expect_check_old_api_pointer_null
+[       OK ] test_expect_check_old_api_pointer_null
+[ RUN      ] test_expect_check_old_api_not_equal
+[       OK ] te...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_expect_check_old_api_fail" classname="test_expect_check_old_api_fail" time="0.0248861" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 5 test(s).
+[ RUN      ] test_expect_check_old_api_fail_mismatch
+[  ERROR   ] --- 1 != 0
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_expect_check_old_api_fail.c:43: error: Failure!
+[  FAILED  ] test_expect_check_old_api_fail_mismatch
+[ RUN      ] test_expect_check_old_api_fail_missing_call
+[  ERROR   ] --- mock_test_a: Parameter still has values that haven't been checked: value
+&lt;work&gt;/cmocka/tests/test_expect_check_old_api_fail.c:60: note: remaining item was declared here
+
+[  FAILED  ] test_expect_check_old_api_fail_missing_call
+[ RUN      ] test_expect_check_old_api_fail_extra_call
+[  ERROR   ] --- No entries for symbol mock_test_a.
+&lt;work&gt;...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_expect_check_new_api" classname="test_expect_check_new_api" time="0.0281445" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 16 test(s).
+[ RUN      ] test_expect_check_data_integer
+[       OK ] test_expect_check_data_integer
+[ RUN      ] test_expect_check_data_integer_nonzero
+[       OK ] test_expect_check_data_integer_nonzero
+[ RUN      ] test_expect_check_data_count
+[       OK ] test_expect_check_data_count
+[ RUN      ] test_expect_check_data_count_multiple_values
+[       OK ] test_expect_check_data_count_multiple_values
+[ RUN      ] test_expect_check_data_signed_int
+[       OK ] test_expect_check_data_signed_int
+[ RUN      ] test_expect_check_data_signed_int_zero
+[       OK ] test_expect_check_data_signed_int_zero
+[ RUN      ] test_expect_check_data_float
+[       OK ] test_expect_check_data_float
+[ RUN      ] test_expect_check_data_float_negative
+[       OK ] test_expect_check_data_float_negative
+[ RUN      ] test_expect_check_data_double
+[       OK ] test_expect_check_data_double
+[ RUN      ] test_expect_check_data_double_negative
+[       OK ] test_expect_check_data_double_negative
+[ RUN      ] test_...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_expect_check_new_api_fail" classname="test_expect_check_new_api_fail" time="0.0263418" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 8 test(s).
+[ RUN      ] test_expect_check_data_fail_mismatch
+[  ERROR   ] --- 1 (0x1) != 0 (0)
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_expect_check_new_api_fail.c:54: error: Failure!
+[  FAILED  ] test_expect_check_data_fail_mismatch
+[ RUN      ] test_expect_check_data_fail_missing_call
+[  ERROR   ] --- mock_test_a: Parameter still has values that haven't been checked: value
+&lt;work&gt;/cmocka/tests/test_expect_check_new_api_fail.c:74: note: remaining item was declared here
+
+[  FAILED  ] test_expect_check_data_fail_missing_call
+[ RUN      ] test_expect_check_data_fail_extra_call
+[  ERROR   ] --- No entries for symbol mock_test_a.
+&lt;work&gt;/c...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_expect_u_int_in_set" classname="test_expect_u_int_in_set" time="0.0270815" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 3 test(s).
+[ RUN      ] test_expect_int_in_set_count
+[       OK ] test_expect_int_in_set_count
+[ RUN      ] test_expect_uint_in_set_count
+[       OK ] test_expect_uint_in_set_count
+[ RUN      ] test_expect_float_in_set_count
+[       OK ] test_expect_float_in_set_count
+[==========] tests: 3 test(s) run.
+[  PASSED  ] 3 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_expect_u_int_not_in_set" classname="test_expect_u_int_not_in_set" time="0.0262858" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[ RUN      ] test_expect_int_not_in_set_count
+[       OK ] test_expect_int_not_in_set_count
+[ RUN      ] test_expect_uint_not_in_set_count
+[       OK ] test_expect_uint_not_in_set_count
+[==========] tests: 2 test(s) run.
+[  PASSED  ] 2 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_expect_value" classname="test_expect_value" time="0.0265862" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 14 test(s).
+[ RUN      ] test_expect_int_value_with_int
+[       OK ] test_expect_int_value_with_int
+[ RUN      ] test_expect_int_value_count_with_intmax
+[       OK ] test_expect_int_value_count_with_intmax
+[ RUN      ] test_expect_int_value_negative
+[       OK ] test_expect_int_value_negative
+[ RUN      ] test_expect_uint_value_with_uint
+[       OK ] test_expect_uint_value_with_uint
+[ RUN      ] test_expect_uint_value_count_with_uintmax
+[       OK ] test_expect_uint_value_count_with_uintmax
+[ RUN      ] test_expect_uint_value_zero
+[       OK ] test_expect_uint_value_zero
+[ RUN      ] test_expect_uint_value_max
+[       OK ] test_expect_uint_value_max
+[ RUN      ] test_expect_int_not_value_with_int
+[       OK ] test_expect_int_not_value_with_int
+[ RUN      ] test_expect_int_not_value_count_with_intmax
+[       OK ] test_expect_int_not_value_count_with_intmax
+[ RUN      ] test_expect_int_not_value_negative
+[       OK ] test_expect_int_not_value_negative
+[ RUN      ] test_expect_uint_no...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_expect_check_fail" classname="test_expect_check_fail" time="0.0272717" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 3 test(s).
+[ RUN      ] test_no_expects_fail
+[  ERROR   ] --- No entries for symbol mock_test_a.
+&lt;work&gt;/cmocka/tests/test_expect_check_fail.c:8: error: Could not get value to check parameter value of function mock_test_a
+There were no previously declared parameter values for this test.
+
+[  FAILED  ] test_no_expects_fail
+[ RUN      ] test_expect_check_count_remaining_fail
+[  ERROR   ] --- mock_test_a: Parameter still has values that haven't been checked: value
+&lt;work&gt;/cmocka/tests/test_expect_check_fail.c:27: note: remaining item was declared here
+
+[  FAILED  ] test_expect_check_count_remaining_fail
+[ RUN      ] test_expect_check_count_always_remaining_fail
+[  ERROR   ] --- mock_test_a: Parameter still has values that haven't been checked: value
+/priva...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_expect_in_range" classname="test_expect_in_range" time="0.0269709" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 16 test(s).
+[ RUN      ] test_expect_float_in_range
+[       OK ] test_expect_float_in_range
+[ RUN      ] test_expect_float_in_range_count
+[       OK ] test_expect_float_in_range_count
+[ RUN      ] test_expect_float_not_in_range
+[       OK ] test_expect_float_not_in_range
+[ RUN      ] test_expect_float_not_in_range_count
+[       OK ] test_expect_float_not_in_range_count
+[ RUN      ] test_expect_int_in_range
+[       OK ] test_expect_int_in_range
+[ RUN      ] test_expect_int_in_range_count
+[       OK ] test_expect_int_in_range_count
+[ RUN      ] test_expect_int_not_in_range
+[       OK ] test_expect_int_not_in_range
+[ RUN      ] test_expect_int_not_in_range_count
+[       OK ] test_expect_int_not_in_range_count
+[ RUN      ] test_expect_int_in_range_with_int
+[       OK ] test_expect_int_in_range_with_int
+[ RUN      ] test_expect_int_in_range_count_with_intmax
+[       OK ] test_expect_int_in_range_count_with_intmax
+[ RUN      ] test_expect_uint_in_range_with_uint
+[       OK ] test_expect_...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_group_setup_assert" classname="test_group_setup_assert" time="0.026913" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[  ERROR   ] --- 0 != 1
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_group_setup_assert.c:10: error: Failure!
+[  FAILED  ] GROUP SETUP
+[  ERROR   ] tests
+[==========] tests: 0 test(s) run.
+[  PASSED  ] 0 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_group_setup_fail" classname="test_group_setup_fail" time="0.0275645" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[  FAILED  ] GROUP SETUP
+[  ERROR   ] tests
+[==========] tests: 0 test(s) run.
+[  PASSED  ] 0 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_fixtures" classname="test_fixtures" time="0.0288482" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 8 test(s).
+[ RUN      ] malloc_setup_test
+[       OK ] malloc_setup_test
+[ RUN      ] malloc_setup_test
+[       OK ] malloc_setup_test
+[ RUN      ] malloc_teardown_test
+[       OK ] malloc_teardown_test
+[ RUN      ] malloc_teardown_test
+[       OK ] malloc_teardown_test
+[ RUN      ] malloc_teardown_test
+[       OK ] malloc_teardown_test
+[ RUN      ] malloc_teardown_test
+[       OK ] malloc_teardown_test
+[ RUN      ] prestate_test
+[       OK ] prestate_test
+[ RUN      ] prestate_setup_test
+[       OK ] prestate_setup_test
+[==========] tests: 8 test(s) run.
+[  PASSED  ] 8 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_group_fixtures" classname="test_group_fixtures" time="0.0272238" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 3 test(s).
+[ RUN      ] test_value_equal
+[       OK ] test_value_equal
+[ RUN      ] test_value_range
+[       OK ] test_value_range
+[ RUN      ] test_value_equal
+[       OK ] test_value_equal
+[==========] tests: 3 test(s) run.
+[  PASSED  ] 3 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_groups" classname="test_groups" time="0.0265349" status="run">
+		<properties/>
+		<system-out>[==========] test_group1: Running 1 test(s).
+[ RUN      ] null_test_success
+[       OK ] null_test_success
+[==========] test_group1: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+[==========] test_group2 num=&lt;'"2&amp;2'"&gt;: Running 1 test(s).
+[ RUN      ] int_test_success
+[       OK ] int_test_success
+[==========] test_group2 num=&lt;'"2&amp;2'"&gt;: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_float_macros" classname="test_float_macros" time="0.027214" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] float_test_success
+[       OK ] float_test_success
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_double_macros" classname="test_double_macros" time="0.0277967" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] double_test_success
+[       OK ] double_test_success
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_assert_double_float" classname="test_assert_double_float" time="0.0269874" status="run">
+		<properties/>
+		<system-out>[==========] float_tests: Running 4 test(s).
+[ RUN      ] test_assert_double_equal
+[       OK ] test_assert_double_equal
+[ RUN      ] test_assert_double_not_equal
+[       OK ] test_assert_double_not_equal
+[ RUN      ] test_assert_float_equal
+[       OK ] test_assert_float_equal
+[ RUN      ] test_assert_float_not_equal
+[       OK ] test_assert_float_not_equal
+[==========] float_tests: 4 test(s) run.
+[  PASSED  ] 4 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_assert_double_float_fail" classname="test_assert_double_float_fail" time="0.120344" status="run">
+		<properties/>
+		<system-out>[==========] float_tests_fail: Running 4 test(s).
+[ RUN      ] test_assert_double_equal_fail
+[  ERROR   ] --- 0.50000 != 1.00000
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_double_float_fail.c:9: error: Failure!
+[  FAILED  ] test_assert_double_equal_fail
+[ RUN      ] test_assert_double_not_equal_fail
+[  ERROR   ] --- 1.00000 == 1.00000
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_double_float_fail.c:15: error: Failure!
+[  FAILED  ] test_assert_double_not_equal_fail
+[ RUN      ] test_assert_float_equal_fail
+[  ERROR   ] --- 0.50000 != 1.00000
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_double_float_fail.c:21: error: Failure!
+[  FAILED  ] test_assert...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_assert_true" classname="test_assert_true" time="0.0280597" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] test_assert_true
+[       OK ] test_assert_true
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_assert_true_fail" classname="test_assert_true_fail" time="0.0285252" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] test_assert_true_fail
+[  ERROR   ] --- x != 10 is not true
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_true_fail.c:12: error: Failure!
+[  FAILED  ] test_assert_true_fail
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 0 test(s).
+[  FAILED  ] tests: 1 test(s), listed below:
+[  FAILED  ] test_assert_true_fail
+
+ 1 FAILED TEST(S)
+</system-out>
+	</testcase>
+	<testcase name="test_assert_false" classname="test_assert_false" time="0.0258323" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] test_assert_false
+[       OK ] test_assert_false
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_assert_false_fail" classname="test_assert_false_fail" time="0.0275856" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] test_assert_false_fail
+[  ERROR   ] --- x == 10 is not false
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_false_fail.c:12: error: Failure!
+[  FAILED  ] test_assert_false_fail
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 0 test(s).
+[  FAILED  ] tests: 1 test(s), listed below:
+[  FAILED  ] test_assert_false_fail
+
+ 1 FAILED TEST(S)
+</system-out>
+	</testcase>
+	<testcase name="test_assert_macros" classname="test_assert_macros" time="0.0268318" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] test_assert_return_code
+[       OK ] test_assert_return_code
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_assert_macros_fail" classname="test_assert_macros_fail" time="0.0272796" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] test_assert_return_code_fail
+[  ERROR   ] --- fd &lt; 0, errno(2): No such file or directory
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_macros_fail.c:27: error: Failure!
+[  FAILED  ] test_assert_return_code_fail
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 0 test(s).
+[  FAILED  ] tests: 1 test(s), listed below:
+[  FAILED  ] test_assert_return_code_fail
+
+ 1 FAILED TEST(S)
+</system-out>
+	</testcase>
+	<testcase name="test_assert_memory" classname="test_assert_memory" time="0.0277268" status="run">
+		<properties/>
+		<system-out>[==========] memory_tests: Running 1 test(s).
+[ RUN      ] test_memory_equal
+[       OK ] test_memory_equal
+[==========] memory_tests: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_assert_memory_fail" classname="test_assert_memory_fail" time="0.0275876" status="run">
+		<properties/>
+		<system-out>[==========] memory_tests: Running 1 test(s).
+[ RUN      ] test_memory_equal
+[  ERROR   ] --- Memory is not equal:
+
+  [00000000] 00 01 02 03 04 05 06 07   08 09 0a 0b 0c 0d 0e 1f   ........ ........
+  [00000010] 10 11 12 13 14 15 16 17   18 19 1a 1b 1c 1d 1e 1f   ........ ........
+- [00000020] 20 21 22 23 24 25 26 27   28 29 2a 2b 2c 2d 2e 2f    !"#$%&amp;' ()*+,-./
++ [00000020] 20 21 22 23 24 25 26 f7   28 29 2a 2b 2c 2d 2e 2f    !"#$%&amp;. ()*+,-./
+  [00000030] 30 31 32 33 34 35 36 37   38 39 3a 3b 3c 3d 3e 3f   01234567 89:;&lt;=&gt;?
+
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_memory_fail.c:32: error: Failure!
+[  FAILED  ] test_memory_equal
+[==========] memory_tests: 1 test(s) run.
+[  PASSED  ] 0 test(s).
+[  FAILED  ] memory_tests: 1 test(s), listed below:
+[  FAILED  ] test_memory_equal
+
+ 1 FAILED TEST(S)
+</system-out>
+	</testcase>
+	<testcase name="test_assert_ptr" classname="test_assert_ptr" time="0.0259956" status="run">
+		<properties/>
+		<system-out>[==========] ptr_tests: Running 4 test(s).
+[ RUN      ] test_ptr_equal
+[       OK ] test_ptr_equal
+[ RUN      ] test_ptr_not_equal
+[       OK ] test_ptr_not_equal
+[ RUN      ] test_null
+[       OK ] test_null
+[ RUN      ] test_non_null
+[       OK ] test_non_null
+[==========] ptr_tests: 4 test(s) run.
+[  PASSED  ] 4 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_assert_ptr_fail" classname="test_assert_ptr_fail" time="0.0274184" status="run">
+		<properties/>
+		<system-out>[==========] ptr_tests: Running 4 test(s).
+[ RUN      ] test_ptr_equal_fail
+[  ERROR   ] --- 503c315cf0 != 503c315cf1
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_ptr_fail.c:10: error: Failure!
+[  FAILED  ] test_ptr_equal_fail
+[ RUN      ] test_ptr_not_equal_fail
+[  ERROR   ] --- 503c315cf0 == 503c315cf0
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_ptr_fail.c:18: error: Failure!
+[  FAILED  ] test_ptr_not_equal_fail
+[ RUN      ] test_null_fail
+[  ERROR   ] --- 503c315cf0 != 0
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_ptr_fail.c:24: error: Failure!
+[  FAILED  ] test_null_fail
+[ RUN      ] test_non_null_fail
+[  ERROR   ] --- 0 == 0
+[   LINE   ] --- /...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_assert_ptr_msg" classname="test_assert_ptr_msg" time="0.0273991" status="run">
+		<properties/>
+		<system-out>[==========] ptr_msg_tests: Running 4 test(s).
+[ RUN      ] test_ptr_equal_msg
+[       OK ] test_ptr_equal_msg
+[ RUN      ] test_ptr_not_equal_msg
+[       OK ] test_ptr_not_equal_msg
+[ RUN      ] test_null_msg
+[       OK ] test_null_msg
+[ RUN      ] test_non_null_msg
+[       OK ] test_non_null_msg
+[==========] ptr_msg_tests: 4 test(s) run.
+[  PASSED  ] 4 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_assert_ptr_msg_fail" classname="test_assert_ptr_msg_fail" time="0.026835" status="run">
+		<properties/>
+		<system-out>[==========] ptr_msg_tests: Running 4 test(s).
+[ RUN      ] test_ptr_equal_msg_fail
+[  ERROR   ] --- 328f077d00 != 328f077d01
+[          ] --- my_pointer should be equal to itself plus one
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_ptr_msg_fail.c:9: error: Failure!
+[  FAILED  ] test_ptr_equal_msg_fail
+[ RUN      ] test_ptr_not_equal_msg_fail
+[  ERROR   ] --- 328f077d00 == 328f077d00
+[          ] --- my_pointer should not be equal to itself
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_ptr_msg_fail.c:16: error: Failure!
+[  FAILED  ] test_ptr_not_equal_msg_fail
+[ RUN      ] test_null_msg_fail
+[  ERROR   ] --- 328f077d00 != 0
+[          ] --- "wurst" should be a NULL pointer
+[   LINE   ] --- &lt;work&gt;...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_assert_funcptr" classname="test_assert_funcptr" time="0.02734" status="run">
+		<properties/>
+		<system-out>[==========] funcptr_tests: Running 6 test(s).
+[ RUN      ] test_funcptr_non_null
+[       OK ] test_funcptr_non_null
+[ RUN      ] test_funcptr_non_null_msg
+[       OK ] test_funcptr_non_null_msg
+[ RUN      ] test_funcptr_null
+[       OK ] test_funcptr_null
+[ RUN      ] test_funcptr_null_msg
+[       OK ] test_funcptr_null_msg
+[ RUN      ] test_funcptr_ptr_equal
+[       OK ] test_funcptr_ptr_equal
+[ RUN      ] test_funcptr_ptr_not_equal
+[       OK ] test_funcptr_ptr_not_equal
+[==========] funcptr_tests: 6 test(s) run.
+[  PASSED  ] 6 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_assert_u_int" classname="test_assert_u_int" time="0.0261345" status="run">
+		<properties/>
+		<system-out>[==========] integer_tests: Running 4 test(s).
+[ RUN      ] test_assert_int_equal
+[       OK ] test_assert_int_equal
+[ RUN      ] test_assert_int_not_equal
+[       OK ] test_assert_int_not_equal
+[ RUN      ] test_assert_uint_equal
+[       OK ] test_assert_uint_equal
+[ RUN      ] test_assert_uint_not_equal
+[       OK ] test_assert_uint_not_equal
+[==========] integer_tests: 4 test(s) run.
+[  PASSED  ] 4 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_assert_u_int_fail" classname="test_assert_u_int_fail" time="0.0245752" status="run">
+		<properties/>
+		<system-out>[==========] integer_tests: Running 4 test(s).
+[ RUN      ] test_assert_int_equal_fail
+[  ERROR   ] --- 0 != 1
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_u_int_fail.c:9: error: Failure!
+[  FAILED  ] test_assert_int_equal_fail
+[ RUN      ] test_assert_int_not_equal_fail
+[  ERROR   ] --- 0 == 0
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_u_int_fail.c:18: error: Failure!
+[  FAILED  ] test_assert_int_not_equal_fail
+[ RUN      ] test_assert_uint_equal_fail
+[  ERROR   ] --- 0 (0) != 1 (0x1)
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_u_int_fail.c:27: error: Failure!
+[  FAILED  ] test_assert_uint_equal_fail
+[ RUN      ] test_assert_uint_not_equal_fail
+[...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_assert_range" classname="test_assert_range" time="0.0234168" status="run">
+		<properties/>
+		<system-out>[==========] range_tests: Running 7 test(s).
+[ RUN      ] test_assert_int_in_range
+[       OK ] test_assert_int_in_range
+[ RUN      ] test_assert_int_not_in_range
+[       OK ] test_assert_int_not_in_range
+[ RUN      ] test_assert_uint_in_range
+[       OK ] test_assert_uint_in_range
+[ RUN      ] test_assert_uint_not_in_range
+[       OK ] test_assert_uint_not_in_range
+[ RUN      ] test_assert_uint_in_range_limits
+[       OK ] test_assert_uint_in_range_limits
+[ RUN      ] test_assert_float_in_range
+[       OK ] test_assert_float_in_range
+[ RUN      ] test_assert_float_not_in_range
+[       OK ] test_assert_float_not_in_range
+[==========] range_tests: 7 test(s) run.
+[  PASSED  ] 7 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_assert_range_fail" classname="test_assert_range_fail" time="0.0274293" status="run">
+		<properties/>
+		<system-out>[==========] range_fail_tests: Running 12 test(s).
+[ RUN      ] test_assert_int_in_range_fail_1
+[  ERROR   ] --- 0 is not within the range [1, 2]
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_range_fail.c:9: error: Failure!
+[  FAILED  ] test_assert_int_in_range_fail_1
+[ RUN      ] test_assert_int_in_range_fail_2
+[  ERROR   ] --- 2 is not within the range [-1, 1]
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_range_fail.c:15: error: Failure!
+[  FAILED  ] test_assert_int_in_range_fail_2
+[ RUN      ] test_assert_int_in_range_fail_3
+[  ERROR   ] --- 0 is not within the range [1, 9223372036854775807]
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_range_fail.c:...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_assert_set" classname="test_assert_set" time="0.0289053" status="run">
+		<properties/>
+		<system-out>[==========] set_tests: Running 11 test(s).
+[ RUN      ] test_assert_int_in_set_8
+[       OK ] test_assert_int_in_set_8
+[ RUN      ] test_assert_int_in_set_16
+[       OK ] test_assert_int_in_set_16
+[ RUN      ] test_assert_int_in_set_32
+[       OK ] test_assert_int_in_set_32
+[ RUN      ] test_assert_int_in_set_64
+[       OK ] test_assert_int_in_set_64
+[ RUN      ] test_assert_int_not_in_set_32
+[       OK ] test_assert_int_not_in_set_32
+[ RUN      ] test_assert_int_not_in_set_64
+[       OK ] test_assert_int_not_in_set_64
+[ RUN      ] test_assert_uint_in_set_32
+[       OK ] test_assert_uint_in_set_32
+[ RUN      ] test_assert_uint_in_set_64
+[       OK ] test_assert_uint_in_set_64
+[ RUN      ] test_assert_uint_not_in_set_64
+[       OK ] test_assert_uint_not_in_set_64
+[ RUN      ] test_assert_float_in_set
+[       OK ] test_assert_float_in_set
+[ RUN      ] test_assert_float_not_in_set
+[       OK ] test_assert_float_not_in_set
+[==========] set_tests: 11 test(s) run.
+[  PASSED  ] 11 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_assert_set_fail" classname="test_assert_set_fail" time="0.0253472" status="run">
+		<properties/>
+		<system-out>[==========] set_fail_tests: Running 7 test(s).
+[ RUN      ] test_assert_int_in_set_fail
+[  ERROR   ] --- 4 is not in the set (1, 2, 3, -2147483648, 2147483647)
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_set_fail.c:12: error: Failure!
+[  FAILED  ] test_assert_int_in_set_fail
+[ RUN      ] test_assert_int_not_in_set_fail
+[  ERROR   ] --- 3 is in the set (1, 2, 3, -2147483648, 2147483647)
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_set_fail.c:21: error: Failure!
+[  FAILED  ] test_assert_int_not_in_set_fail
+[ RUN      ] test_assert_uint_in_set_fail
+[  ERROR   ] --- 0 is not in the set (1, 2, 3, 4294967295)
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_assert_...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_basics" classname="test_basics" time="0.0239069" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[ RUN      ] null_test_success
+[       OK ] null_test_success
+[ RUN      ] int_test_success
+[       OK ] int_test_success
+[==========] tests: 2 test(s) run.
+[  PASSED  ] 2 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_has_mock" classname="test_has_mock" time="0.0273065" status="run">
+		<properties/>
+		<system-out>[==========] has_mock_tests: Running 6 test(s).
+[ RUN      ] test_has_mock_no_data
+[       OK ] test_has_mock_no_data
+[ RUN      ] test_has_mock_with_data
+[       OK ] test_has_mock_with_data
+[ RUN      ] test_has_mock_doesnt_consume
+[       OK ] test_has_mock_doesnt_consume
+[ RUN      ] test_has_mock_with_will_return_always
+[       OK ] test_has_mock_with_will_return_always
+[ RUN      ] test_has_mock_with_will_return_count
+[       OK ] test_has_mock_with_will_return_count
+[ RUN      ] test_has_mock_conditional_use
+[       OK ] test_has_mock_conditional_use
+[==========] has_mock_tests: 6 test(s) run.
+[  PASSED  ] 6 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_log" classname="test_log" time="17.9593" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] test_natural_log
+[       OK ] test_natural_log
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_skip" classname="test_skip" time="0.0234942" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] test_check_skip
+[  SKIPPED ] test_check_skip
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 0 test(s).
+[  SKIPPED ] tests: 1 test(s), listed below:
+[  SKIPPED ] test_check_skip
+
+ 1 SKIPPED TEST(S)
+</system-out>
+	</testcase>
+	<testcase name="test_stop" classname="test_stop" time="0.0275955" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] test_check_stop
+[       OK ] test_check_stop
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_stop_fail" classname="test_stop_fail" time="0.0508712" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 3 test(s).
+[ RUN      ] test_stop_fails_when_not_returned_values_exist
+[  ERROR   ] --- Has remaining non-returned values: mock_test_b_will_return
+&lt;work&gt;/cmocka/tests/test_stop_fail.c:53: note: remaining item was declared here
+
+[  FAILED  ] test_stop_fails_when_not_returned_values_exist
+[ RUN      ] test_stop_fails_when_not_checked_values_exist
+[  ERROR   ] --- mock_test_b_expected: Parameter still has values that haven't been checked: value
+&lt;work&gt;/cmocka/tests/test_stop_fail.c:64: note: remaining item was declared here
+
+[  FAILED  ] test_stop_fails_when_not_checked_values_exist
+[ RUN      ] test_stop_fails_when_unmade_expected_call_exist
+[  ERROR   ] --- Function was expected to be called but was not: mock_test_b_called
+&lt;work&gt;...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_strmatch" classname="test_strmatch" time="0.0274947" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 4 test(s).
+[ RUN      ] test_strmatch_null
+[       OK ] test_strmatch_null
+[ RUN      ] test_strmatch_empty
+[       OK ] test_strmatch_empty
+[ RUN      ] test_strmatch_single
+[       OK ] test_strmatch_single
+[ RUN      ] test_strmatch_wildcard
+[       OK ] test_strmatch_wildcard
+[==========] tests: 4 test(s) run.
+[  PASSED  ] 4 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_strreplace" classname="test_strreplace" time="0.0245847" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 3 test(s).
+[ RUN      ] test_strreplace_null
+[       OK ] test_strreplace_null
+[ RUN      ] test_strreplace_no_pattern
+[       OK ] test_strreplace_no_pattern
+[ RUN      ] test_strreplace_patterns
+[       OK ] test_strreplace_patterns
+[==========] tests: 3 test(s) run.
+[  PASSED  ] 3 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_setup_fail" classname="test_setup_fail" time="0.023259" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[ RUN      ] int_test_ignored
+Could not run test: Test setup failed
+[  ERROR   ] int_test_ignored
+[ RUN      ] int_test_success
+[       OK ] int_test_success
+[==========] tests: 2 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_ordering" classname="test_ordering" time="0.0244377" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 8 test(s).
+[ RUN      ] test_does_succeed_for_expected
+[       OK ] test_does_succeed_for_expected
+[ RUN      ] test_does_succeed_for_expected_zero_and_no_call
+[       OK ] test_does_succeed_for_expected_zero_and_no_call
+[ RUN      ] test_does_succeed_for_multiple_calls
+[       OK ] test_does_succeed_for_multiple_calls
+[ RUN      ] test_ordering_does_ignore_no_calls
+[       OK ] test_ordering_does_ignore_no_calls
+[ RUN      ] test_ordering_does_ignore_calls
+[       OK ] test_ordering_does_ignore_calls
+[ RUN      ] test_ordering_does_expect_at_least_one_call
+[       OK ] test_ordering_does_expect_at_least_one_call
+[ RUN      ] test_ordering_does_work_across_different_functions
+[       OK ] test_ordering_does_work_across_different_functions
+[ RUN      ] test_ordering_ignores_out_of_order_properly
+[       OK ] test_ordering_ignores_out_of_order_properly
+[==========] tests: 8 test(s) run.
+[  PASSED  ] 8 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_ordering_fail" classname="test_ordering_fail" time="0.0274461" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 8 test(s).
+[ RUN      ] test_does_fail_for_unexpected_call
+[  ERROR   ] --- &lt;work&gt;/cmocka/tests/test_ordering_fail.c:8: error: No mock calls expected but called() was invoked in mock_test_a_called
+
+[  FAILED  ] test_does_fail_for_unexpected_call
+[ RUN      ] test_does_fail_for_unmade_expected_call
+[  ERROR   ] --- Function was expected to be called but was not: mock_test_a_called
+&lt;work&gt;/cmocka/tests/test_ordering_fail.c:36: note: remaining item was declared here
+
+[  FAILED  ] test_does_fail_for_unmade_expected_call
+[ RUN      ] test_does_fail_for_unmade_expected_call
+[  ERROR   ] --- Function was expected to be called but was not: mock_test_a_called
+&lt;work&gt;...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_returns" classname="test_returns" time="0.0270099" status="run">
+		<properties/>
+		<system-out>[==========] alloc_tests: Running 23 test(s).
+[ RUN      ] test_will_return_maybe_for_no_calls
+[       OK ] test_will_return_maybe_for_no_calls
+[ RUN      ] test_will_return_maybe_for_one_mock_call
+[       OK ] test_will_return_maybe_for_one_mock_call
+[ RUN      ] test_will_return_maybe_for_more_than_one_call
+[       OK ] test_will_return_maybe_for_more_than_one_call
+[ RUN      ] test_will_return_int
+[       OK ] test_will_return_int
+[ RUN      ] test_will_return_int_count
+[       OK ] test_will_return_int_count
+[ RUN      ] test_will_return_uint
+[       OK ] test_will_return_uint
+[ RUN      ] test_will_return_uint_count
+[       OK ] test_will_return_uint_count
+[ RUN      ] test_will_return_uint64
+[       OK ] test_will_return_uint64
+[ RUN      ] test_will_return_float
+[       OK ] test_will_return_float
+[ RUN      ] test_will_return_float_count
+[       OK ] test_will_return_float_count
+[ RUN      ] test_will_return_double
+[       OK ] test_will_return_double
+[ RUN      ] test_will_return_double_count
+[      ...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_returns_fail" classname="test_returns_fail" time="0.0279507" status="run">
+		<properties/>
+		<system-out>[==========] will_return_mock_tests: Running 6 test(s).
+[ RUN      ] test_will_return_fails_for_no_calls
+[  ERROR   ] --- Has remaining non-returned values: mock_function
+&lt;work&gt;/cmocka/tests/test_returns_fail.c:42: note: remaining item was declared here
+
+[  FAILED  ] test_will_return_fails_for_no_calls
+[ RUN      ] test_will_return_count_fails_for_unreturned_items
+[  ERROR   ] --- Has remaining non-returned values: mock_function
+&lt;work&gt;/cmocka/tests/test_returns_fail.c:55: note: remaining item was declared here
+
+[  FAILED  ] test_will_return_count_fails_for_unreturned_items
+[ RUN      ] test_will_return_always_fails_for_no_calls
+[  ERROR   ] --- Has remaining non-returned values: mock_function
+&lt;work&gt;...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_set_parameter" classname="test_set_parameter" time="0.0242844" status="run">
+		<properties/>
+		<system-out>[==========] alloc_tests: Running 22 test(s).
+[ RUN      ] test_will_return_maybe_for_no_calls
+[       OK ] test_will_return_maybe_for_no_calls
+[ RUN      ] test_will_return_maybe_for_one_mock_call
+[       OK ] test_will_return_maybe_for_one_mock_call
+[ RUN      ] test_will_return_maybe_for_more_than_one_call
+[       OK ] test_will_return_maybe_for_more_than_one_call
+[ RUN      ] test_will_return_int
+[       OK ] test_will_return_int
+[ RUN      ] test_will_return_uint
+[       OK ] test_will_return_uint
+[ RUN      ] test_will_return_uint64
+[       OK ] test_will_return_uint64
+[ RUN      ] test_will_return_float
+[       OK ] test_will_return_float
+[ RUN      ] test_will_set_parameter_double
+[       OK ] test_will_set_parameter_double
+[ RUN      ] test_mock_parameter_double
+[       OK ] test_mock_parameter_double
+[ RUN      ] test_will_return_ptr
+[       OK ] test_will_return_ptr
+[ RUN      ] test_will_set_parameter_int_count
+[       OK ] test_will_set_parameter_int_count
+[ RUN      ] test_will_set_parameter_uin...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_set_parameter_fail" classname="test_set_parameter_fail" time="0.0346772" status="run">
+		<properties/>
+		<system-out>[==========] will_set_parameter_mock_tests: Running 6 test(s).
+[ RUN      ] test_will_return_fails_for_no_calls
+[  ERROR   ] --- Has remaining non-returned named values: mock_function
+result:0: note: remaining item was declared here
+
+[  FAILED  ] test_will_return_fails_for_no_calls
+[ RUN      ] test_will_return_count_fails_for_unreturned_items
+[  ERROR   ] --- Has remaining non-returned named values: mock_function
+result:0: note: remaining item was declared here
+
+[  FAILED  ] test_will_return_count_fails_for_unreturned_items
+[ RUN      ] test_will_return_always_fails_for_no_calls
+[  ERROR   ] --- Has remaining non-returned named values: mock_function
+result:0: note: remaining item was declared here
+
+[  FAILED  ] test_will_return_always_fails_for_no_calls
+[ RUN      ] test_will_return_fails_for_no_calls
+[  ERROR   ] --- Has remaining non-returned named values: mock_function
+result:0: note: remaining item was declared here
+
+[  FAILED  ] test_will_return_fails_for_no_calls
+[ RUN      ] test_will_return_int_type_...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_set_errno" classname="test_set_errno" time="0.027405" status="run">
+		<properties/>
+		<system-out>[==========] alloc_tests: Running 6 test(s).
+[ RUN      ] test_will_set_errno_maybe_for_no_calls
+[       OK ] test_will_set_errno_maybe_for_no_calls
+[ RUN      ] test_will_set_errno_maybe_for_one_mock_call
+[       OK ] test_will_set_errno_maybe_for_one_mock_call
+[ RUN      ] test_will_set_errno_maybe_for_more_than_one_call
+[       OK ] test_will_set_errno_maybe_for_more_than_one_call
+[ RUN      ] test_will_set_errno_always_for_one_mock_call
+[       OK ] test_will_set_errno_always_for_one_mock_call
+[ RUN      ] test_will_set_errno_always_for_more_than_one_call
+[       OK ] test_will_set_errno_always_for_more_than_one_call
+[ RUN      ] test_set_errno
+[       OK ] test_set_errno
+[==========] alloc_tests: 6 test(s) run.
+[  PASSED  ] 6 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_set_errno_fail" classname="test_set_errno_fail" time="0.0280063" status="run">
+		<properties/>
+		<system-out>[==========] will_set_errno_tests: Running 3 test(s).
+[ RUN      ] test_will_set_errno_fails_for_no_calls
+[  ERROR   ] --- Has remaining non-returned named values: mock_errno_function
+/errno:0: note: remaining item was declared here
+
+[  FAILED  ] test_will_set_errno_fails_for_no_calls
+[ RUN      ] test_will_set_errno_count_fails_for_unreturned_items
+[  ERROR   ] --- Has remaining non-returned named values: mock_errno_function
+/errno:0: note: remaining item was declared here
+
+[  FAILED  ] test_will_set_errno_count_fails_for_unreturned_items
+[ RUN      ] test_will_set_errno_always_fails_for_no_calls
+[  ERROR   ] --- Has remaining non-returned named values: mock_function
+/errno:0: note: remaining item was declared here
+
+[  FAILED  ] test_will_set_errno_always_fails_for_no_calls
+[==========] will_set_errno_tests: 3 test(s) run.
+[  PASSED  ] 0 test(s).
+[  FAILED  ] will_set_errno_tests: 3 test(s), listed below:
+[  FAILED  ] test_will_set_errno_fails_for_no_calls
+[  FAILED  ] test_will_set_errno_count_fails_for_unr...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_string" classname="test_string" time="0.0343323" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[ RUN      ] torture_string_equal
+[       OK ] torture_string_equal
+[ RUN      ] torture_string_not_equal
+[       OK ] torture_string_not_equal
+[==========] tests: 2 test(s) run.
+[  PASSED  ] 2 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_string_fail" classname="test_string_fail" time="0.0251646" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[ RUN      ] torture_string_equal_null_fails
+[  ERROR   ] --- "(null)" != "wurst"
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_string_fail.c:22: error: Failure!
+[  FAILED  ] torture_string_equal_null_fails
+[ RUN      ] torture_string_not_equal_null_fails
+[  ERROR   ] --- "(null)" == "(null)"
+[   LINE   ] --- &lt;work&gt;/cmocka/tests/test_string_fail.c:28: error: Failure!
+[  FAILED  ] torture_string_not_equal_null_fails
+[==========] tests: 2 test(s) run.
+[  PASSED  ] 0 test(s).
+[  FAILED  ] tests: 2 test(s), listed below:
+[  FAILED  ] torture_string_equal_null_fails
+[  FAILED  ] torture_string_not_equal_null_fails
+
+ 2 FAILED TEST(S)
+</system-out>
+	</testcase>
+	<testcase name="test_wildcard" classname="test_wildcard" time="0.0240822" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[ RUN      ] test_ok1
+[       OK ] test_ok1
+[ RUN      ] test_ok2
+[       OK ] test_ok2
+[==========] tests: 2 test(s) run.
+[  PASSED  ] 2 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_skip_filter" classname="test_skip_filter" time="0.0271274" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] test_skip1
+[       OK ] test_skip1
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_skip_filter_env" classname="test_skip_filter_env" time="0.0317692" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] test_skip1
+[       OK ] test_skip1
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_mock_exit" classname="test_mock_exit" time="0.0259181" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] test_mock_outside_test
+[  ERROR   ] --- No entries for symbol mock_function.
+&lt;work&gt;/cmocka/tests/test_mock_exit.c:19: error: Could not get value to mock function mock_function
+There were no previously returned mock values for this test.
+
+[  FAILED  ] test_mock_outside_test
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 0 test(s).
+[  FAILED  ] tests: 1 test(s), listed below:
+[  FAILED  ] test_mock_outside_test
+
+ 1 FAILED TEST(S)
+</system-out>
+	</testcase>
+	<testcase name="test_exception_handler" classname="test_exception_handler" time="0.0273101" status="run">
+		<properties/>
+		<system-out>[==========] exception_tests: Running 3 test(s).
+[ RUN      ] test_segfault_recovery1
+[  ERROR   ] --- Test failed with exception: segmentation violation(11)
+[  FAILED  ] test_segfault_recovery1
+[ RUN      ] test_segfault_recovery2
+[  ERROR   ] --- Test failed with exception: segmentation violation(11)
+[  FAILED  ] test_segfault_recovery2
+[ RUN      ] test_segfault_recovery3
+[  ERROR   ] --- Test failed with exception: segmentation violation(11)
+[  FAILED  ] test_segfault_recovery3
+[==========] exception_tests: 3 test(s) run.
+[  PASSED  ] 0 test(s).
+[  FAILED  ] exception_tests: 3 test(s), listed below:
+[  FAILED  ] test_segfault_recovery1
+[  FAILED  ] test_segfault_recovery2
+[  FAILED  ] test_segfault_recovery3
+
+ 3 FAILED TEST(S)
+</system-out>
+	</testcase>
+	<testcase name="test_setup_fail_1_failed" classname="test_setup_fail_1_failed" time="0.0266858" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[ RUN      ] int_test_ignored
+Could not run test: Test setup failed
+[  ERROR   ] int_test_ignored
+[ RUN      ] int_test_success
+[       OK ] int_test_success
+[==========] tests: 2 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_setup_fail_1_passed" classname="test_setup_fail_1_passed" time="0.0251521" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[ RUN      ] int_test_ignored
+Could not run test: Test setup failed
+[  ERROR   ] int_test_ignored
+[ RUN      ] int_test_success
+[       OK ] int_test_success
+[==========] tests: 2 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_setup_fail_match_failed" classname="test_setup_fail_match_failed" time="0.0263773" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[ RUN      ] int_test_ignored
+Could not run test: Test setup failed
+[  ERROR   ] int_test_ignored
+[ RUN      ] int_test_success
+[       OK ] int_test_success
+[==========] tests: 2 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_setup_fail_match_passed" classname="test_setup_fail_match_passed" time="0.0226706" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[ RUN      ] int_test_ignored
+Could not run test: Test setup failed
+[  ERROR   ] int_test_ignored
+[ RUN      ] int_test_success
+[       OK ] int_test_success
+[==========] tests: 2 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_basics_subunit" classname="test_basics_subunit" time="0.0264089" status="run">
+		<properties/>
+		<system-out>test: null_test_success
+success: null_test_success
+test: int_test_success
+success: int_test_success
+</system-out>
+	</testcase>
+	<testcase name="test_assert_macros_fail_subunit" classname="test_assert_macros_fail_subunit" time="0.0516914" status="run">
+		<properties/>
+		<system-out>test: test_assert_return_code_fail
+failure: test_assert_return_code_fail [
+fd &lt; 0, errno(2): No such file or directory
+&lt;work&gt;/cmocka/tests/test_assert_macros_fail.c:27: error: Failure!
+]
+</system-out>
+	</testcase>
+	<testcase name="test_groups_subunit" classname="test_groups_subunit" time="0.0268958" status="run">
+		<properties/>
+		<system-out>test: null_test_success
+success: null_test_success
+test: int_test_success
+success: int_test_success
+</system-out>
+	</testcase>
+	<testcase name="test_skip_subunit" classname="test_skip_subunit" time="0.0252887" status="run">
+		<properties/>
+		<system-out>test: test_check_skip
+skip: test_check_skip
+</system-out>
+	</testcase>
+	<testcase name="test_setup_fail_subunit" classname="test_setup_fail_subunit" time="0.0279547" status="run">
+		<properties/>
+		<system-out>test: int_test_ignored
+error: int_test_ignored [ Could not run test: Test setup failed ]
+test: int_test_success
+success: int_test_success
+</system-out>
+	</testcase>
+	<testcase name="test_basics_xml" classname="test_basics_xml" time="0.0259255" status="run">
+		<properties/>
+		<system-out>&lt;?xml version="1.0" encoding="UTF-8" ?&gt;
+&lt;testsuites&gt;
+  &lt;testsuite name="tests" time="0.000" tests="2" failures="0" errors="0" skipped="0" &gt;
+    &lt;testcase name="null_test_success" time="0.000" &gt;
+    &lt;/testcase&gt;
+    &lt;testcase name="int_test_success" time="0.000" &gt;
+    &lt;/testcase&gt;
+  &lt;/testsuite&gt;
+&lt;/testsuites&gt;
+</system-out>
+	</testcase>
+	<testcase name="test_assert_macros_fail_xml" classname="test_assert_macros_fail_xml" time="0.0293654" status="run">
+		<properties/>
+		<system-out>&lt;?xml version="1.0" encoding="UTF-8" ?&gt;
+&lt;testsuites&gt;
+  &lt;testsuite name="tests" time="0.000" tests="1" failures="1" errors="0" skipped="0" &gt;
+    &lt;testcase name="test_assert_return_code_fail" time="0.000" &gt;
+      &lt;failure&gt;&lt;![CDATA[fd &lt; 0, errno(2): No such file or directory
+&lt;work&gt;/cmocka/tests/test_assert_macros_fail.c:27: error: Failure!]]&gt;&lt;/failure&gt;
+    &lt;/testcase&gt;
+  &lt;/testsuite&gt;
+&lt;/testsuites&gt;
+</system-out>
+	</testcase>
+	<testcase name="test_groups_xml" classname="test_groups_xml" time="0.0296501" status="run">
+		<properties/>
+		<system-out>&lt;?xml version="1.0" encoding="UTF-8" ?&gt;
+&lt;testsuites&gt;
+  &lt;testsuite name="test_group1" time="0.000" tests="1" failures="0" errors="0" skipped="0" &gt;
+    &lt;testcase name="null_test_success" time="0.000" &gt;
+    &lt;/testcase&gt;
+  &lt;/testsuite&gt;
+&lt;/testsuites&gt;
+&lt;testsuites&gt;
+  &lt;testsuite name="test_group2 num=&amp;lt;&amp;apos;&amp;quot;2&amp;amp;2&amp;apos;&amp;quot;&amp;gt;" time="0.000" tests="1" failures="0" errors="0" skipped="0" &gt;
+    &lt;testcase name="int_test_success" time="0.000" &gt;
+    &lt;/testcase&gt;
+  &lt;/testsuite&gt;
+&lt;/testsuites&gt;
+</system-out>
+	</testcase>
+	<testcase name="test_skip_xml" classname="test_skip_xml" time="0.0379436" status="run">
+		<properties/>
+		<system-out>&lt;?xml version="1.0" encoding="UTF-8" ?&gt;
+&lt;testsuites&gt;
+  &lt;testsuite name="tests" time="0.000" tests="1" failures="0" errors="0" skipped="1" &gt;
+    &lt;testcase name="test_check_skip" time="0.000" &gt;
+      &lt;skipped/&gt;
+    &lt;/testcase&gt;
+  &lt;/testsuite&gt;
+&lt;/testsuites&gt;
+</system-out>
+	</testcase>
+	<testcase name="test_setup_fail_xml" classname="test_setup_fail_xml" time="0.0255198" status="run">
+		<properties/>
+		<system-out>&lt;?xml version="1.0" encoding="UTF-8" ?&gt;
+&lt;testsuites&gt;
+  &lt;testsuite name="tests" time="0.000" tests="2" failures="0" errors="1" skipped="0" &gt;
+    &lt;testcase name="int_test_ignored" time="0.000" &gt;
+      &lt;failure&gt;&lt;![CDATA[Test setup failed]]&gt;&lt;/failure&gt;
+    &lt;/testcase&gt;
+    &lt;testcase name="int_test_success" time="0.000" &gt;
+    &lt;/testcase&gt;
+  &lt;/testsuite&gt;
+&lt;/testsuites&gt;
+</system-out>
+	</testcase>
+	<testcase name="test_basics_mixed_tap_subunit" classname="test_basics_mixed_tap_subunit" time="0.0257521" status="run">
+		<properties/>
+		<system-out>test: null_test_success
+success: null_test_success
+test: int_test_success
+success: int_test_success
+</system-out>
+	</testcase>
+	<testcase name="test_basics_mixed_standard_tap" classname="test_basics_mixed_standard_tap" time="0.0250563" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[ RUN      ] null_test_success
+[       OK ] null_test_success
+[ RUN      ] int_test_success
+[       OK ] int_test_success
+[==========] tests: 2 test(s) run.
+[  PASSED  ] 2 test(s).
+</system-out>
+	</testcase>
+	<testcase name="test_tap14" classname="test_tap14" time="0.0260765" status="run">
+		<properties/>
+		<system-out>TAP version 14
+1..5
+ok 1 - test_success
+not ok 2 - test_failure
+  ---
+  message: |-
+    42 != 24
+    &lt;work&gt;/cmocka/tests/test_tap14.c:46: error: Failure!
+  severity: fail
+  ...
+not ok 3 - test_with_setup_error
+  ---
+  message: 'Could not run test: Test setup failed'
+  severity: error
+  ...
+ok 4 - test_skipped # SKIP
+not ok 5 - test_multiline_failure
+  ---
+  message: |-
+    fd &lt; 0, errno(2): No such file or directory
+    &lt;work&gt;/cmocka/tests/test_tap14.c:84: error: Failure!
+  severity: fail
+  ...
+# not ok - tests
+</system-out>
+	</testcase>
+	<testcase name="calculator_test" classname="calculator_test" time="0.0246368" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 22 test(s).
+[ RUN      ] test_add
+[       OK ] test_add
+[ RUN      ] test_subtract
+[       OK ] test_subtract
+[ RUN      ] test_multiply
+[       OK ] test_multiply
+[ RUN      ] test_divide
+[       OK ] test_divide
+[ RUN      ] test_divide_by_zero
+Expected assertion b occurred
+[       OK ] test_divide_by_zero
+[ RUN      ] test_find_operator_function_by_string_null_functions
+Expected assertion !number_of_operator_functions || operator_functions occurred
+[       OK ] test_find_operator_function_by_string_null_functions
+[ RUN      ] test_find_operator_function_by_string_null_string
+Expected assertion operator_string != NULL occurred
+[       OK ] test_find_operator_function_by_string_null_string
+[ RUN      ] test_find_operator_function_by_string_valid_null_functions
+[       OK ] test_find_operator_function_by_string_valid_null_functions
+[ RUN      ] test_find_operator_function_by_string_not_found
+[       OK ] test_find_operator_function_by_string_not_found
+[ RUN      ] test_find_operato...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="simple_test" classname="simple_test" time="0.0243097" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 1 test(s).
+[ RUN      ] null_test_success
+[       OK ] null_test_success
+[==========] tests: 1 test(s) run.
+[  PASSED  ] 1 test(s).
+</system-out>
+	</testcase>
+	<testcase name="assert_macro_test" classname="assert_macro_test" time="0.0268982" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 4 test(s).
+[ RUN      ] test_player_init
+[       OK ] test_player_init
+[ RUN      ] test_player_scoring
+[  ERROR   ] --- 3 (0x3) != 4 (0x4)
+[   LINE   ] --- &lt;work&gt;/cmocka/example/assert_macro_test.c:92: error: Failure!
+[  FAILED  ] test_player_scoring
+[ RUN      ] test_player_copy
+[  ERROR   ] --- Memory is not equal:
+
+- [00000000] e7 03 00 00 03 4f 72 69   67 69 6e 61 6c 50 6c 61   .....Ori ginalPla
++ [00000000] 2c 01 00 00 03 4f 72 69   67 69 6e 61 6c 50 6c 61   ,....Ori ginalPla
+  [00000010] 79 65 72 00 00 00 00 00   00 00 00 00 00 00 00 00   yer..... ........
+  [00000020] 00 00 00 00 00 00 00 00                             ........
+
+[   LINE   ] --- &lt;work&gt;/cmocka/example/assert_macro_test.c:125: error: Failure!
+[  FAILED  ] test_player_copy
+[ RUN...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="assert_module_test" classname="assert_module_test" time="0.0267383" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 3 test(s).
+[ RUN      ] increment_value_fail
+[  ERROR   ] --- ASSERT: value
+[   LINE   ] --- &lt;work&gt;/cmocka/example/assert_module.c:67: error: Failure!
+[  FAILED  ] increment_value_fail
+[ RUN      ] increment_value_assert
+Expected assertion value occurred
+[       OK ] increment_value_assert
+[ RUN      ] decrement_value_fail
+Expected assert in decrement_value(NULL)
+[  ERROR   ] --- [   LINE   ] --- &lt;work&gt;/cmocka/example/assert_module_test.c:108: error: Failure!
+[  FAILED  ] decrement_value_fail
+[==========] tests: 3 test(s) run.
+[  PASSED  ] 1 test(s).
+[  FAILED  ] tests: 2 test(s), listed below:
+[  FAILED  ] increment_value_fail
+[  FAILED  ] decrement_value_fail
+
+ 2 FAILED TEST(S)
+</system-out>
+	</testcase>
+	<testcase name="set_parameters_test" classname="set_parameters_test" time="0.026578" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[ RUN      ] test_named_return_parameter
+[       OK ] test_named_return_parameter
+[ RUN      ] test_internal_named_mocks
+[       OK ] test_internal_named_mocks
+[==========] tests: 2 test(s) run.
+[  PASSED  ] 2 test(s).
+</system-out>
+	</testcase>
+	<testcase name="set_errno_tests" classname="set_errno_tests" time="0.027499" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 2 test(s).
+[ RUN      ] test_singe_run_sets_errno
+[       OK ] test_singe_run_sets_errno
+[ RUN      ] test_multiple_runs_sets_errno
+[       OK ] test_multiple_runs_sets_errno
+[==========] tests: 2 test(s) run.
+[  PASSED  ] 2 test(s).
+</system-out>
+	</testcase>
+	<testcase name="output_override_test" classname="output_override_test" time="0.0257833" status="run">
+		<properties/>
+		<system-out>---- UNIT TEST OUTPUT ----
+[==========] tests: Running 4 test(s).
+[ RUN      ] true_test_succeeds
+[       OK ] true_test_succeeds
+[ RUN      ] true_test_generated_output
+[       OK ] true_test_generated_output
+[ RUN      ] false_test_fails
+[  ERROR   ] --- false is not true
+[   LINE   ] --- &lt;work&gt;/cmocka/example/output_override_test.c:50: error: Failure!
+[  FAILED  ] false_test_fails
+[ RUN      ] false_test_generated_output
+[       OK ] false_test_generated_output
+[==========] tests: 4 test(s) run.
+[  PASSED  ] 3 test(s).
+[  FAILED  ] tests: 1 test(s), listed below:
+[  FAILED  ] false_test_fails
+
+ 1 FAILED TEST(S)
+
+---- UNIT TEST OUTPUT ----
+</system-out>
+	</testcase>
+	<testcase name="expect_check_data_example" classname="expect_check_data_example" time="0.025863" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 4 test(s).
+[ RUN      ] test_multiple_requests_with_defaults
+[       OK ] test_multiple_requests_with_defaults
+[ RUN      ] test_priority_range
+[       OK ] test_priority_range
+[ RUN      ] test_user_whitelist
+[       OK ] test_user_whitelist
+[ RUN      ] test_dynamic_returns
+[       OK ] test_dynamic_returns
+[==========] tests: 4 test(s) run.
+[  PASSED  ] 4 test(s).
+</system-out>
+	</testcase>
+	<testcase name="expect_check_data_advanced" classname="expect_check_data_advanced" time="0.0228265" status="run">
+		<properties/>
+		<system-out>[==========] tests: Running 5 test(s).
+[ RUN      ] test_rectangle_drawing
+[       OK ] test_rectangle_drawing
+[ RUN      ] test_priority_sequence
+[       OK ] test_priority_sequence
+[ RUN      ] test_server_config
+[       OK ] test_server_config
+[ RUN      ] test_temperature_range
+[       OK ] test_temperature_range
+[ RUN      ] test_command_validation
+[       OK ] test_command_validation
+[==========] tests: 5 test(s) run.
+[  PASSED  ] 5 test(s).
+</system-out>
+	</testcase>
+</testsuite>
